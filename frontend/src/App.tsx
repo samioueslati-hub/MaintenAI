@@ -66,6 +66,9 @@ const PlanCreatePage = lazyPage(() => maintenance().then((m) => m.PlanCreatePage
 const PlanEditPage = lazyPage(() => maintenance().then((m) => m.PlanEditPage));
 const PlanDetailPage = lazyPage(() => maintenance().then((m) => m.PlanDetailPage));
 
+const CompanySettingsPage = lazyPage(() => import("./settings/CompanySettingsPage").then((m) => m.CompanySettingsPage));
+const AccountPage = lazyPage(() => import("./account/AccountPage").then((m) => m.AccountPage));
+
 function RequireAuth() {
   const { t } = useTranslation();
   const { status } = useAuth();
@@ -98,7 +101,7 @@ function NotFound() {
   );
 }
 
-const BUILT: string[] = ["equipment", "inventory", "requests", "work-orders", "plans"];
+const BUILT: string[] = ["equipment", "inventory", "requests", "work-orders", "plans", "settings"];
 
 /** A section guarded by `permission`, with routes for its list, creation, detail and edit pages. */
 function section(path: string, permission: string, pages: {
@@ -135,6 +138,7 @@ export const routes = [
     children: [
       { path: "/", element: <Home /> },
       { path: "/companies", element: <CompaniesPage /> },
+      { path: "/account", element: <AccountPage /> },
       {
         path: "/c/:companyId",
         element: <CompanyLayout />,
@@ -189,6 +193,10 @@ export const routes = [
             list: <PlansListPage />, create: <PlanCreatePage />, createPermission: "maintenance_plan.manage",
             detail: <PlanDetailPage />, edit: <PlanEditPage />, editPermission: "maintenance_plan.manage", param: "planId",
           }),
+          {
+            path: "settings",
+            element: <RequirePermission permission="company.manage"><CompanySettingsPage /></RequirePermission>,
+          },
           ...NAV.filter((item) => item.to && !BUILT.includes(item.to)).map((item) => ({
             path: item.to,
             element: <RequirePermission permission={item.permission}><ComingSoon /></RequirePermission>,

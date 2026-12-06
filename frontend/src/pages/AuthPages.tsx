@@ -28,7 +28,7 @@ function AuthLayout({ title, subtitle, children }: { title: string; subtitle: st
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { login, expired } = useAuth();
+  const { login, expired, signedOutEverywhere } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const registered = (location.state as { registered?: boolean } | null)?.registered;
@@ -58,6 +58,7 @@ export function LoginPage() {
       <form onSubmit={submit} className="space-y-4" noValidate>
         {expired && !error && <Alert tone="info">{t("auth.sessionExpired")}</Alert>}
         {registered && !error && <Alert tone="info">{t("auth.registered")}</Alert>}
+        {signedOutEverywhere && !error && <Alert tone="info">{t("auth.signedOutEverywhere")}</Alert>}
         {error && <Alert>{error}</Alert>}
         <Field label={t("auth.email")} type="email" autoComplete="username" required value={email}
           onChange={(e) => setEmail(e.target.value)} autoFocus />

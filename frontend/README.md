@@ -29,7 +29,19 @@ Current scope:
     activate / deactivate, delete (only before any work order exists), generate the next
     occurrence or every due occurrence.
 
-Other modules (team, settings) show a "Bientôt disponible" page; their API already exists.
+* **Phase 3.5D, settings and account**:
+  * company settings (`/c/:companyId/settings`, `company.manage`): name, country (ISO code
+    with its name), default language and time zone; slug, status and creation date are
+    read-only. Only changed fields are sent (`PATCH /companies/{id}`); a time-zone change is
+    confirmed first (due dates, preventive "today", dashboard periods). After a save the
+    company context and the company list are refreshed, so the new name and time zone apply
+    without a reload. Departments and categories stay under equipment (linked from here);
+  * my account (`/account`, every signed-in user, linked from the sidebar and the company
+    picker): password change (`POST /me/password`; other sessions are revoked by the API)
+    and "sign out everywhere" (`POST /auth/logout-all`, confirmed).
+
+The team module still shows a "Bientôt disponible" page; its API already exists. The
+interface is French only: the company's default language is stored but does not switch it.
 
 ## Run
 
@@ -82,6 +94,10 @@ npm run build        # dist/
   to them, only managers cancel...). These are display hints: the API and the database
   policies decide. Due dates and intervention times are typed in the **company's** time
   zone and sent as UTC instants (`src/maintenance/time.ts`).
+* Passwords typed on the account page live only in that form's state (no query/mutation
+  cache, no storage, never logged) and are cleared after a successful change. "Sign out
+  everywhere" clears the session, the query cache and the remembered company only once the
+  API confirms; if the call fails the current session is kept.
 
 In production, serve `dist/` and the API under the same origin behind the reverse proxy
 (the refresh cookie is `SameSite=Strict` and scoped to `/api/v1/auth`).
@@ -98,7 +114,7 @@ company's link instead of searching the current one.
 
 ```
 src/api/          fetch client (tokens, refresh, errors), response types
-src/auth/         AuthProvider (restore, login, logout)
+src/auth/         AuthProvider (restore, login, logout, logout everywhere)
 src/company/      company context and permission checks
 src/layout/       app shell, navigation, permission guard
 src/pages/        sign-in, registration, company picker
@@ -106,6 +122,8 @@ src/dashboard/    dashboard page, charts, period maths
 src/equipment/    equipment list, form, detail, documents, QR, groups, scanner
 src/inventory/    spare parts list, form, detail and ledger, movements, valuation
 src/maintenance/  requests, work orders (interventions, parts used), preventive plans
+src/settings/     company settings, time-zone list
+src/account/      my account: password change, sign out everywhere
 src/components/   shared UI (buttons, fields, dialogs, toasts, pagination, section tabs)
 src/test/         test harness (scripted fetch, whole-app render)
 src/i18n/         i18next setup, fr.ts messages, number/date formatting

@@ -59,6 +59,7 @@ function Shell() {
           <Link to="/companies" className="block text-ink-2 hover:text-ink hover:underline">
             {t("companies.switch")}
           </Link>
+          <Link to="/account" className="block text-ink-2 hover:text-ink hover:underline">{t("auth.account")}</Link>
           <button type="button" onClick={() => void logout()} className="text-ink-2 hover:text-ink hover:underline">
             {t("auth.logout")}
           </button>

@@ -84,6 +84,7 @@ export function CompaniesPage() {
         </div>
         <div className="text-right text-sm">
           <p className="font-medium">{user?.full_name}</p>
+          <Link to="/account" className="mr-3 text-ink-2 hover:text-ink hover:underline">{t("auth.account")}</Link>
           <button type="button" className="text-ink-2 hover:text-ink hover:underline" onClick={() => void logout()}>
             {t("auth.logout")}
           </button>

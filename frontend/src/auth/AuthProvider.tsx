@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { api, logoutRequest, refreshSession, setSessionLostHandler, storeTokens } from "../api/client";
+import { api, clearSession, logoutRequest, refreshSession, setSessionLostHandler, storeTokens } from "../api/client";
 import type { LoginResponse, User } from "../api/types";
+import { lastCompany } from "../company/CompanyContext";
 
 type Status = "restoring" | "signed-out" | "signed-in";
 
@@ -11,8 +12,12 @@ interface AuthState {
   user: User | null;
   /** True when the session ended on its own (expired/revoked), to explain the redirect. */
   expired: boolean;
+  /** True after "sign out everywhere", to confirm it on the login page. */
+  signedOutEverywhere: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Revokes every session of the user (POST /auth/logout-all). Throws, keeping this session, if it fails. */
+  logoutEverywhere: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -22,12 +27,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("restoring");
   const [user, setUser] = useState<User | null>(null);
   const [expired, setExpired] = useState(false);
+  const [signedOutEverywhere, setSignedOutEverywhere] = useState(false);
 
   const signOutLocally = useCallback(
-    (sessionExpired: boolean) => {
+    (sessionExpired: boolean, everywhere = false) => {
       setUser(null);
       setStatus("signed-out");
       setExpired(sessionExpired);
+      setSignedOutEverywhere(everywhere);
       queryClient.clear(); // never show one user's cached data to the next
     },
     [queryClient],
@@ -72,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     storeTokens(response);
     setUser(response.user);
     setExpired(false);
+    setSignedOutEverywhere(false);
     setStatus("signed-in");
   }, []);
 
@@ -80,7 +88,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOutLocally(false);
   }, [signOutLocally]);
 
-  const value = useMemo(() => ({ status, user, expired, login, logout }), [status, user, expired, login, logout]);
+  const logoutEverywhere = useCallback(async () => {
+    await api<void>("/auth/logout-all", { method: "POST" }); // on failure nothing is cleared
+    clearSession();
+    lastCompany.clear();
+    signOutLocally(false, true);
+  }, [signOutLocally]);
+
+  const value = useMemo(() => ({ status, user, expired, signedOutEverywhere, login, logout, logoutEverywhere }),
+    [status, user, expired, signedOutEverywhere, login, logout, logoutEverywhere]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
