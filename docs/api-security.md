@@ -357,6 +357,9 @@ V1 settings are the company's `timezone` (IANA, validated by a database trigger)
   same-company part in the database as well.
 * Departments and categories are archived, not deleted; archiving is refused while
   active equipment belongs to them (`409 *_in_use`). Names are unique among active ones.
+  Assigning equipment locks the group `FOR SHARE` until commit and archiving locks it
+  `FOR UPDATE`, so a concurrent archive and assignment cannot leave active equipment in
+  an archived group.
 * Every write is audited (`equipment.*`, `department.*`, `category.*`,
   `equipment_document.*`).
 
@@ -385,6 +388,21 @@ V1 settings are the company's `timezone` (IANA, validated by a database trigger)
   the server, never taken from the client. Size limit `MAINTENAI_DOCUMENT_MAX_BYTES`
   (25 MiB), enforced while streaming (`413`; the partial file is removed).
 * File names are display-only: last path segment, control characters stripped, 255 chars.
+  Renaming cannot change the file type: the new extension must stand for the stored
+  content type (`422 file_extension_change`; `.jpg` <-> `.jpeg` is allowed), otherwise a
+  verified `.txt` could be saved by users as `.html` or `.exe`.
+* Request bodies (all endpoints, `app/core/body_limit.py`): JSON bodies are limited to
+  `MAINTENAI_MAX_REQUEST_BYTES` (1 MiB), the upload route to the document limit plus
+  64 KiB. A larger `Content-Length` is refused unread, and chunked bodies are counted as
+  they arrive (`413 request_too_large`). One file and at most 4 small fields per upload
+  (`400`). Configure the same limits and a body read timeout at the reverse proxy.
+* FastAPI parses multipart bodies **before** dependencies run, so `app/core/upload_gate.py`
+  checks the access token's signature and expiry (no database) before any multipart body
+  is read: anonymous clients get `401` without the server reading or spooling their
+  upload. Revocation, membership and permissions are still checked by the endpoint.
+* The equipment row is **not** locked while the bytes are written; afterwards it is
+  locked `FOR SHARE`, re-checked (archived meanwhile -> `409`, file removed) and kept
+  locked until commit. A slow upload therefore never blocks edits or archiving.
 * Downloads always use `Content-Disposition: attachment` (RFC 6266 `filename*`),
   `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`, so an uploaded
   file can never execute in the application's origin.
@@ -394,5 +412,9 @@ V1 settings are the company's `timezone` (IANA, validated by a database trigger)
   runs only after the commit. Residual risk: a process crash between the two steps can
   leave an orphan file (never an orphan row pointing at nothing); a periodic sweep
   comparing storage with `equipment_documents` should be added with the S3 backend.
-* Not yet: virus scanning (recommended before opening uploads to many users), the
-  equipment cover image (`equipment.image_storage_key` is unused; use a `photo` document).
+* Not yet: virus scanning (recommended before opening uploads to many users), deeper
+  content checks (TXT/CSV are checked for binary data in the first 16 bytes only;
+  DOCX/XLSX accept any ZIP; DOC/XLS may carry macros, PDFs JavaScript, CSV formulas),
+  rate limiting of uploads and QR rendering, and the equipment cover image
+  (`equipment.image_storage_key` is unused; use a `photo` document). Deployment: set
+  `statement_timeout` / `idle_in_transaction_session_timeout` for the application role.

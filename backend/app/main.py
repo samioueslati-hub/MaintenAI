@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import CSRF_HEADER
 from app.api.v1.router import api_router
+from app.api.v1.routes.equipment import UPLOAD_MAX_BODY, UPLOAD_PATH
+from app.core.body_limit import BodyLimit
 from app.core.config import Environment, Settings, get_settings
 from app.core.errors import install_error_handlers
+from app.core.upload_gate import UploadAuthGate
 
 DESCRIPTION = """
 MaintenAI CMMS API.
@@ -36,6 +41,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.include_router(api_router, prefix=s.api_prefix)
+
+    # Innermost user middleware: its 401 still gets security and CORS headers.
+    app.add_middleware(UploadAuthGate, path_prefix=s.api_prefix)
+    # Outside the gate: an oversized body is refused before anything else looks at it.
+    app.add_middleware(BodyLimit, default=s.max_request_bytes,
+                       overrides=[("POST", re.compile(re.escape(s.api_prefix) + UPLOAD_PATH), UPLOAD_MAX_BODY)])
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

@@ -72,15 +72,19 @@ def _read(db: Session, equipment: Equipment) -> EquipmentRead:
 
 
 def _active_group(db: Session, kind: Kind, group_id: uuid.UUID | None) -> None:
+    """The group must be active. It is locked FOR SHARE until COMMIT: archiving takes
+    FOR UPDATE and counts active equipment, so it either waits for this assignment (and
+    then sees it) or has already committed (and this check sees it archived)."""
     if group_id is None:
         return
-    group = repo.get_group(db, kind.model, group_id)
+    group = repo.get_group(db, kind.model, group_id, for_share=True)
     if group is None or group.archived_at is not None:
         raise InvalidGroup(kind)
 
 
-def _load(db: Session, equipment_id: uuid.UUID, *, for_update: bool = False) -> Equipment:
-    equipment = repo.get(db, equipment_id, for_update=for_update)
+def _load(db: Session, equipment_id: uuid.UUID, *, for_update: bool = False,
+          for_share: bool = False) -> Equipment:
+    equipment = repo.get(db, equipment_id, for_update=for_update, for_share=for_share)
     if equipment is None:
         raise EquipmentNotFound()
     return equipment

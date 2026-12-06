@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.api.deps import get_session_factory
-from app.core.storage import LocalStorage, get_storage, new_document_key
-from tests.api.conftest import BASE_URL, make_equipment
+from app.core.storage import LocalStorage, StorageError, get_storage, new_document_key
+from tests.api.conftest import API, BASE_URL, csrf_headers, make_equipment
 
 PDF = b"%PDF-1.7\n" + b"0" * 2048
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 128
@@ -212,10 +212,150 @@ def test_safe_file_name(raw, expected):
 def test_storage_rejects_keys_outside_its_root(tmp_path):
     storage = LocalStorage(tmp_path)
     for key in ("../escape", "a/b/c", "/abs/path", f"{uuid.uuid4()}/{uuid.uuid4()}/../../x" + "a" * 32):
-        with pytest.raises(Exception):
+        with pytest.raises(StorageError):
             storage.delete(key)
+        with pytest.raises(StorageError):
+            storage.open(key)
     key = new_document_key(uuid.uuid4(), uuid.uuid4())
     import io
 
     assert storage.put(key, io.BytesIO(b"rest"), max_bytes=100, head=b"head-") == 9
     assert b"".join(storage.open(key)) == b"head-rest"
+
+
+# ------------------------------------------------------------------------ hardening (2.3 review)
+
+
+@pytest.fixture
+def multipart_spy(monkeypatch):
+    """Records how many multipart bodies the app actually parsed."""
+    import starlette.formparsers as formparsers
+
+    calls = []
+    original = formparsers.MultiPartParser.parse
+
+    async def parse(self):
+        calls.append(1)
+        return await original(self)
+
+    monkeypatch.setattr(formparsers.MultiPartParser, "parse", parse)
+    return calls
+
+
+@pytest.mark.parametrize(("headers", "code"), [({}, "not_authenticated"),
+                                                ({"Authorization": "Bearer not-a-jwt"}, "invalid_session"),
+                                                ({"Authorization": "Basic abc"}, "not_authenticated")])
+def test_anonymous_uploads_are_refused_before_the_body_is_read(client, multipart_spy, isolated_storage,
+                                                               headers, code):
+    url = f"{API}/companies/{uuid.uuid4()}/equipment/{uuid.uuid4()}/documents"
+    big = b"%PDF-" + b"0" * (2 * 1024 * 1024)  # above the JSON limit, below the upload limit
+    response = client.post(url, headers=headers, files={"file": ("m.pdf", big, "application/pdf")})
+    assert response.status_code == 401 and response.json()["code"] == code
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert multipart_spy == []  # the body was never parsed
+    assert _stored_files(isolated_storage) == []
+
+
+def test_oversized_upload_body_is_cut_off(org, isolated_storage, settings):
+    from app.api.v1.routes.equipment import UPLOAD_MAX_BODY
+
+    equipment = make_equipment(org)
+    content = b"%PDF-" + b"0" * UPLOAD_MAX_BODY
+    response = _upload(org, org.admin, equipment["id"], content=content)
+    assert response.status_code == 413 and response.json()["code"] == "request_too_large"
+    assert _stored_files(isolated_storage) == []
+
+
+def test_json_bodies_are_limited(org, settings):
+    response = org.admin.client.post(org.url("/equipment"), headers=org.admin.headers,
+                                     json={"asset_code": "BIG-1", "name": "x", "description": "x" * 2_000_000})
+    assert response.status_code == 413 and response.json()["code"] == "request_too_large"
+
+
+def test_chunked_bodies_are_counted(org):
+    """No Content-Length: the limit is enforced on the bytes actually received."""
+    def chunks():
+        yield b'{"asset_code": "CH-1", "name": "x", "description": "'
+        for _ in range(40):
+            yield b"x" * 64 * 1024
+        yield b'"}'
+
+    response = org.admin.client.post(org.url("/equipment"), content=chunks(),
+                                     headers={**org.admin.headers, "Content-Type": "application/json"})
+    assert response.status_code == 413 and response.json()["code"] == "request_too_large"
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_only_one_file_per_upload(org, isolated_storage):
+    equipment = make_equipment(org)
+    response = org.admin.client.post(
+        org.url(f"/equipment/{equipment['id']}/documents"), headers=org.admin.headers,
+        files=[("file", ("a.pdf", PDF, "application/pdf")), ("file", ("b.pdf", PDF, "application/pdf"))],
+        data={"document_type": "manual"})
+    assert response.status_code == 400
+    assert _stored_files(isolated_storage) == []
+
+
+@pytest.mark.parametrize(("original", "content", "renamed", "status"), [
+    ("notes.txt", b"<script>alert(1)</script>", "notes.html", 422),
+    ("notes.txt", b"plain text", "notes.exe", 422),
+    ("manual.pdf", PDF, "manual", 422),
+    ("manual.pdf", PDF, "manual.txt", 422),
+    ("photo.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 64, "photo.JPEG", 200),
+    ("manual.pdf", PDF, "Manuel constructeur.PDF", 200),
+])
+def test_rename_cannot_change_the_file_type(org, original, content, renamed, status):
+    equipment = make_equipment(org)
+    doc = _upload(org, org.admin, equipment["id"], name=original, content=content).json()
+    url = org.url(f"/equipment/{equipment['id']}/documents/{doc['id']}")
+    response = org.admin.client.patch(url, headers=org.admin.headers, json={"file_name": renamed})
+    assert response.status_code == status, response.text
+    if status == 422:
+        assert response.json()["code"] == "file_extension_change"
+        current = org.admin.client.get(org.url(f"/equipment/{equipment['id']}/documents"),
+                                       headers=org.admin.headers).json()
+        assert current[0]["file_name"] == original
+
+
+def test_revoked_login_cannot_upload_or_download(org, isolated_storage):
+    equipment = make_equipment(org)
+    doc = _upload(org, org.admin, equipment["id"]).json()
+    content_url = org.url(f"/equipment/{equipment['id']}/documents/{doc['id']}/content")
+    manager = org.manager
+    logout = manager.client.post(f"{API}/auth/logout", headers={**csrf_headers(manager.client), **manager.headers})
+    assert logout.status_code == 204
+    # The token is still signed and unexpired (passes the upload gate) but its session is gone.
+    response = _upload(org, manager, equipment["id"])
+    assert response.status_code == 401 and response.json()["code"] == "invalid_session"
+    response = manager.client.get(content_url, headers=manager.headers)
+    assert response.status_code == 401 and response.json()["code"] == "invalid_session"
+    assert len(_stored_files(isolated_storage)) == 1
+
+
+class _ArchivingStorage(LocalStorage):
+    """Archives the equipment from another connection while the upload is being written.
+    That UPDATE needs the equipment row lock, so it would time out if the upload held it."""
+
+    def __init__(self, root, engine, equipment_id):
+        super().__init__(root)
+        self.engine, self.equipment_id = engine, equipment_id
+
+    def put(self, key, source, *, max_bytes, head=b""):
+        size = super().put(key, source, max_bytes=max_bytes, head=head)
+        with self.engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = '3s'"))
+            conn.execute(text("UPDATE equipment SET archived_at = now() WHERE id = :i"), {"i": self.equipment_id})
+        return size
+
+
+def test_upload_does_not_lock_the_equipment_while_writing(org, api_app, tmp_path, superuser_engine):
+    equipment = make_equipment(org)
+    storage = _ArchivingStorage(tmp_path / "slow", superuser_engine, equipment["id"])
+    api_app.dependency_overrides[get_storage] = lambda: storage
+    response = _upload(org, org.admin, equipment["id"])
+    # Archived during the write: re-checked under the lock, refused, file removed.
+    assert response.status_code == 409 and response.json()["code"] == "equipment_archived"
+    assert _stored_files(storage) == []
+    with superuser_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM equipment_documents WHERE equipment_id = :i"),
+                            {"i": equipment["id"]}).scalar_one() == 0

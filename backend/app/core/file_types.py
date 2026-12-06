@@ -48,9 +48,19 @@ def safe_file_name(name: str | None) -> str:
     return name[:255] or "document"
 
 
+def _extension(file_name: str) -> str:
+    return file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+
+
+def content_type_for(file_name: str) -> str | None:
+    """The content type the name's extension stands for (None: not an allowed type)."""
+    kind = ALLOWED.get(_extension(file_name))
+    return kind.content_type if kind else None
+
+
 def detect(file_name: str, head: bytes) -> str:
     """Returns the canonical content type or raises UnsupportedFile."""
-    extension = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+    extension = _extension(file_name)
     kind = ALLOWED.get(extension)
     if kind is None:
         raise UnsupportedFile(f"file type .{extension or '?'} is not allowed")

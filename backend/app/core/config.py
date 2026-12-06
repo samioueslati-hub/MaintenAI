@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     # Local filesystem storage for uploaded files (an S3-compatible backend can replace it).
     storage_local_path: str = "var/storage"
     document_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1024, le=200 * 1024 * 1024)
+    # Largest request body for every other endpoint (JSON). Read once at startup.
+    max_request_bytes: int = Field(default=1024 * 1024, ge=64 * 1024, le=16 * 1024 * 1024)
 
     # ------------------------------------------------------------------ rate limiting
     login_account_max_failures: int = Field(default=5, ge=1)

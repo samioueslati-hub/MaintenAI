@@ -6,10 +6,22 @@ import uuid
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Path, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Path,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import ClientInet, TenantDb, on_rollback, require_permission
+from app.core.config import get_settings
 from app.core.errors import error_responses
 from app.core.storage import Storage, get_storage
 from app.db.tenant import TenantContext
@@ -32,6 +44,12 @@ CanView = Annotated[TenantContext, Depends(require_permission("equipment.view"))
 CanManage = Annotated[TenantContext, Depends(require_permission("equipment.manage"))]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 _MANAGE = "Requires `equipment.manage`. Audited."
+# Whole multipart body: the file plus headers/boundaries. The exact per-file limit is
+# enforced while streaming to storage; this cap (applied by app.core.body_limit, see
+# app.main) stops oversized bodies at the socket. Every other route gets the JSON limit.
+UPLOAD_MAX_BODY = get_settings().document_max_bytes + 64 * 1024
+UPLOAD_PATH = r"/companies/[^/]+/equipment/[^/]+/documents"
+UPLOAD_FORM_LIMITS = {"max_files": 1, "max_fields": 4, "max_part_size": 1024}
 
 
 # ------------------------------------------------------------------------ register
@@ -145,7 +163,8 @@ def list_documents(equipment_id: uuid.UUID, db: TenantDb, ctx: CanView) -> list[
         "CSV, DOC(X), XLS(X); the content must match the extension. Size limit: "
         "MAINTENAI_DOCUMENT_MAX_BYTES (25 MiB by default). " + _MANAGE
     ),
-    responses=error_responses(401, 403, 404, 409, 413, 415, 422),
+    responses=error_responses(400, 401, 403, 404, 409, 413, 415, 422),
+    form_limits=UPLOAD_FORM_LIMITS,
 )
 def upload_document(
     equipment_id: uuid.UUID, db: TenantDb, ctx: CanManage, ip: ClientInet, storage: StorageDep,

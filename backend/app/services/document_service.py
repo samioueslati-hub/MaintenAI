@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
-from app.core.file_types import SNIFF_BYTES, UnsupportedFile, detect, safe_file_name
+from app.core.file_types import (
+    SNIFF_BYTES,
+    UnsupportedFile,
+    content_type_for,
+    detect,
+    safe_file_name,
+)
 from app.core.storage import Storage, TooLarge, new_document_key
 from app.db.tenant import TenantContext
 from app.models import EquipmentDocument
@@ -44,6 +50,12 @@ class EmptyDocument(AppError):
     status, code, detail = 422, "empty_file", "The uploaded file is empty."
 
 
+class ExtensionChange(AppError):
+    status, code = 422, "file_extension_change"
+    detail = ("A document's file extension cannot be changed: it must match the type checked "
+              "at upload (e.g. a .txt file cannot be renamed to .html).")
+
+
 def _read(doc: EquipmentDocument) -> DocumentRead:
     return DocumentRead(
         id=doc.id, equipment_id=doc.equipment_id, file_name=doc.file_name,
@@ -70,8 +82,13 @@ def upload(db: Session, ctx: TenantContext, storage: Storage, *, equipment_id: u
            file_name: str | None, source: BinaryIO, document_type: str, ip: str | None
            ) -> tuple[DocumentRead, str]:
     """Returns the document and its storage key (the caller deletes the key if the
-    surrounding transaction fails to commit)."""
-    equipment = _load(db, equipment_id, for_update=True)
+    surrounding transaction fails to commit).
+
+    The bytes are written *without* holding a lock on the equipment row, so a slow or
+    large upload never blocks edits, archiving or other uploads of that equipment. The
+    row is locked (FOR SHARE) only afterwards, re-checked, and kept locked until COMMIT
+    so the equipment cannot be archived between the check and the insert."""
+    equipment = _load(db, equipment_id)
     if equipment.archived_at is not None:
         raise EquipmentArchived()
 
@@ -91,6 +108,9 @@ def upload(db: Session, ctx: TenantContext, storage: Storage, *, equipment_id: u
     except TooLarge:
         raise DocumentTooLarge(f"The file exceeds the {limit // (1024 * 1024)} MiB limit.") from None
     try:
+        equipment = _load(db, equipment_id, for_share=True)
+        if equipment.archived_at is not None:  # archived while the file was being written
+            raise EquipmentArchived()
         doc = repo.add(db, EquipmentDocument(
             equipment_id=equipment.id, file_name=name, storage_key=key, content_type=content_type,
             size_bytes=size, document_type=document_type, uploaded_by_membership_id=ctx.membership_id,
@@ -110,6 +130,10 @@ def update_document(db: Session, equipment_id: uuid.UUID, document_id: uuid.UUID
     changes = {}
     for field in data.model_fields_set:
         value = safe_file_name(data.file_name) if field == "file_name" else getattr(data, field)
+        if field == "file_name" and content_type_for(value) != doc.content_type:
+            # The extension decides how the downloaded file is opened; it must stay the
+            # type that was verified against the content at upload (jpg <-> jpeg is fine).
+            raise ExtensionChange()
         if getattr(doc, field) != value:
             changes[field] = {"from": getattr(doc, field), "to": value}
             setattr(doc, field, value)

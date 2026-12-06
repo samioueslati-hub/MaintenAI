@@ -159,7 +159,8 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+        code = {404: "not_found", 405: "method_not_allowed",
+                413: "request_too_large"}.get(exc.status_code, "http_error")
         detail = exc.detail if isinstance(exc.detail, str) else HTTPStatus(exc.status_code).phrase
         return problem(exc.status_code, code, detail, headers=getattr(exc, "headers", None))
 
@@ -189,12 +190,13 @@ def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     from app.schemas.errors import Problem
 
     descriptions = {
+        400: "Malformed request (e.g. an invalid multipart body or too many parts).",
         401: "Not authenticated, or the session is no longer valid.",
         403: "Forbidden: no access to the company, missing permission, or CSRF check failed.",
         404: "Not found.",
         409: "Conflict with the current state (e.g. duplicate value).",
         422: "Validation error.",
-        413: "The uploaded file is too large.",
+        413: "The request body or the uploaded file is too large.",
         415: "The file type is not allowed or does not match its content.",
         429: "Too many attempts; see the Retry-After header.",
     }

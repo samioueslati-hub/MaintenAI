@@ -36,9 +36,18 @@ def list_groups(db: Session, model: type[Group], *, include_archived: bool) -> l
     return [(group, int(n)) for group, n in rows]
 
 
-def get_group(db: Session, model: type[Group], group_id: uuid.UUID, *, for_update: bool = False) -> Group | None:
+def _locking(query, *, for_update: bool, for_share: bool):
+    """Row lock for the read; a locking read also refreshes an already-loaded object,
+    since the row may have changed since it was first read in this transaction."""
+    if for_update or for_share:
+        query = query.with_for_update(read=not for_update).execution_options(populate_existing=True)
+    return query
+
+
+def get_group(db: Session, model: type[Group], group_id: uuid.UUID, *, for_update: bool = False,
+              for_share: bool = False) -> Group | None:
     query = select(model).where(model.id == group_id)
-    return db.scalar(query.with_for_update() if for_update else query)
+    return db.scalar(_locking(query, for_update=for_update, for_share=for_share))
 
 
 def add(db: Session, obj):
@@ -92,9 +101,10 @@ def page(db: Session, *, include_archived: bool, status: str | None, criticality
     return [(e, int(n)) for e, n in rows], total
 
 
-def get(db: Session, equipment_id: uuid.UUID, *, for_update: bool = False) -> Equipment | None:
+def get(db: Session, equipment_id: uuid.UUID, *, for_update: bool = False,
+        for_share: bool = False) -> Equipment | None:
     query = select(Equipment).where(Equipment.id == equipment_id)
-    return db.scalar(query.with_for_update() if for_update else query)
+    return db.scalar(_locking(query, for_update=for_update, for_share=for_share))
 
 
 def by_qr_token(db: Session, token: str) -> Equipment | None:

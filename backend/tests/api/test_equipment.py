@@ -246,3 +246,18 @@ def test_qr_regeneration_invalidates_old_labels(org, superuser_engine):
     with superuser_engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM audit_logs WHERE entity_id = :i AND "
                                  "action = 'equipment.qr_regenerated'"), {"i": equipment["id"]}).scalar_one() == 1
+
+
+def test_managers_can_regenerate_qr_tokens(org):
+    equipment = make_equipment(org)
+    response = org.manager.client.post(org.url(f"/equipment/{equipment['id']}/qr/regenerate"),
+                                       headers=org.manager.headers)
+    assert response.status_code == 200 and response.json()["qr_token"] != equipment["qr_token"]
+
+
+@pytest.mark.parametrize("params", [{"scale": 0}, {"scale": 41}, {"format": "gif"}, {"format": "svg+xml"}])
+def test_qr_image_parameters_are_validated(org, params):
+    equipment = make_equipment(org)
+    response = org.viewer.client.get(org.url(f"/equipment/{equipment['id']}/qr"), headers=org.viewer.headers,
+                                     params=params)
+    assert response.status_code == 422

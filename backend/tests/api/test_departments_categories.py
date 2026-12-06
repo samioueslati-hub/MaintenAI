@@ -104,3 +104,31 @@ def test_cross_tenant(org, other_org, path, entity, _perm):
                                      {"name": "x", "company_id": str(uuid.uuid4())}])
 def test_validation(org, payload):
     assert org.admin.client.post(org.url("/departments"), headers=org.admin.headers, json=payload).status_code == 422
+
+
+def test_archiving_waits_for_a_concurrent_assignment(org, sf):
+    """Assigning equipment locks the group FOR SHARE until COMMIT, so a concurrent archive
+    either sees the new equipment (409) or the assignment sees the archived group."""
+    import threading
+
+    from app.db.tenant import tenant_session
+    from app.schemas.equipment import EquipmentCreate
+    from app.services import equipment_service
+
+    department = _create(org, org.admin, "departments", "Course").json()
+    results = {}
+    with tenant_session(org.admin.user_id, org.company_id, session_factory=sf) as db:
+        equipment_service.create_equipment(
+            db, EquipmentCreate(asset_code="RACE-1", name="Race", department_id=department["id"]), None)
+
+        def archive():
+            results["archive"] = org.admin.client.post(
+                org.url(f"/departments/{department['id']}/archive"), headers=org.admin.headers)
+
+        worker = threading.Thread(target=archive)
+        worker.start()
+        worker.join(timeout=1.5)
+        assert worker.is_alive(), "archiving did not wait for the uncommitted assignment"
+    worker.join(timeout=30)
+    response = results["archive"]
+    assert response.status_code == 409 and response.json()["code"] == "department_in_use"
