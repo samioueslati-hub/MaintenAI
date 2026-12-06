@@ -20,7 +20,22 @@ from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.core.config import get_settings
+# Test-only settings, applied before the settings are first read. Real environment
+# variables still win over backend/.env, so these are deterministic.
+os.environ.update(
+    {
+        "MAINTENAI_ENVIRONMENT": "test",
+        "MAINTENAI_COOKIE_SECURE": "true",
+        "MAINTENAI_CORS_ORIGINS": "https://app.maintenai-test.com",
+        "MAINTENAI_TRUSTED_PROXIES": "",
+        # Cheap Argon2 parameters keep the API suite fast; production uses the defaults.
+        "MAINTENAI_ARGON2_TIME_COST": "1",
+        "MAINTENAI_ARGON2_MEMORY_COST_KIB": "8192",
+        "MAINTENAI_ARGON2_PARALLELISM": "1",
+    }
+)
+
+from app.core.config import get_settings  # noqa: E402
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

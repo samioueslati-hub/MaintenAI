@@ -42,16 +42,24 @@ volume (`docker compose down -v`) – init scripts only run on an empty volume.
 docker-compose.yml               PostgreSQL 18.7 (pinned)
 docker/postgres/initdb/          creates maintenai_owner / maintenai_app / maintenai_security
 docs/database.md                 relationships, RLS policies, grants, triggers, functions
+docs/api-security.md             authentication, sessions, CSRF/CORS, rate limiting, HTTPS
 backend/
   app/core/config.py             environment settings (MAINTENAI_*)
   app/db/base.py                 declarative base, mixins, naming convention, tenant FK helpers
   app/db/session.py              engine, session, transaction-local tenant context, pool guard
   app/db/tenant.py               tenant_session / user_session / anonymous_session
   app/db/seed.py, seed_data.py   permission catalogue and system role templates
+  app/core/                      errors (problem+json), security (Argon2, JWT, HMAC), client IP
   app/models/                    identity, equipment, maintenance, work_orders, inventory,
-                                 notifications (+audit), iot
-  alembic/versions/0001..0009    migrations (see below)
-  tests/                         database test suite
+                                 notifications (+audit), iot, auth (sessions, throttle)
+  app/schemas/                   Pydantic request/response models
+  app/repositories/              data access (no transactions, no authorization decisions)
+  app/services/                  business logic and transaction boundaries
+  app/api/                       dependencies (identity, scoped DB sessions, permissions, CSRF),
+                                 cookies, v1 routes
+  app/main.py                    ASGI app factory (CORS, security headers, error handlers)
+  alembic/versions/0001..0010    migrations (see below)
+  tests/                         database test suite; tests/api/ HTTP test suite
   scripts/autogen_groups.py      helper used once to generate 0002-0008 per table group
 ```
 
@@ -68,9 +76,22 @@ backend/
 | 0007 | notifications, audit logs; their writer functions |
 | 0008 | IoT devices, sensors, measurements, anomaly alerts |
 | 0009 | RLS enable/force + policies, grants, `updated_at` triggers |
+| 0010 | login sessions, rotating refresh tokens, login throttling (additive; RLS forced, definer functions only) |
 
 Migrations must run as `maintenai_owner` (`MAINTENAI_MIGRATION_DATABASE_URL`); `env.py`
 refuses to run as the application role. Downgrade to `base` is supported and tested.
+
+## Running the API
+
+```bash
+cd backend
+uv run uvicorn app.main:app --reload          # http://localhost:8000/api/v1/docs
+```
+
+For local HTTP development set `MAINTENAI_COOKIE_SECURE=false` and
+`MAINTENAI_CORS_ORIGINS=http://localhost:5173` (your frontend dev server) in
+`backend/.env`. Production settings and the reverse-proxy setup are in
+[docs/api-security.md](docs/api-security.md).
 
 ## Using the database from backend code
 

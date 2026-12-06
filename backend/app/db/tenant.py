@@ -133,16 +133,22 @@ def tenant_session(
     *,
     require: str | tuple[str, ...] | None = None,
     session_factory: SessionFactory | None = None,
+    before_resolve: Callable[[Session], None] | None = None,
 ) -> Iterator[MaintenAISession]:
     """One transaction acting as ``user_id`` inside ``company_id``. Commits on success,
     rolls back on any exception. Raises TenantAccessDenied / PermissionDenied before
-    yielding if the membership or permission check fails."""
+    yielding if the membership or permission check fails.
+
+    ``before_resolve`` runs first, inside the same transaction (the API uses it to reject
+    a revoked login session with 401 before the company is even considered)."""
     uid, cid = _as_uuid(user_id), _as_uuid(company_id)
     factory = session_factory or get_sessionmaker()
     session = factory()
     session.info[AUTH_INFO_KEY] = AuthIdentity(user_id=uid, company_id=cid)
     try:
         with _transaction(session):
+            if before_resolve is not None:
+                before_resolve(session)
             ctx = _resolve_context(session, uid, cid)
             session.info[TENANT_INFO_KEY] = ctx
             if require:

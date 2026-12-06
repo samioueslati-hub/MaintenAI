@@ -9,10 +9,16 @@ dependencies = [
     "psycopg[binary]>=3.2,<4",
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",
+    "fastapi>=0.120,<1",
+    "uvicorn[standard]>=0.30",
+    "pyjwt>=2.9,<3",
+    "argon2-cffi>=23.1",
+    "email-validator>=2.2",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.27",
     "pytest>=8.3",
 ]
 
@@ -23,7 +29,11 @@ package = false
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --strict-markers"
-filterwarnings = ["error::sqlalchemy.exc.SAWarning"]
+filterwarnings = [
+    "error::sqlalchemy.exc.SAWarning",
+    # Starlette 1.x nudges towards httpx2 for TestClient; httpx works and is pinned.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 
 [tool.ruff]
 line-length = 100

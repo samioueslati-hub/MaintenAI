@@ -1,5 +1,6 @@
 """Import every model so Base.metadata is complete (Alembic, tests)."""
 
+from app.models.auth import AuthSession, AuthThrottle, RefreshToken
 from app.models.equipment import Department, Equipment, EquipmentCategory, EquipmentDocument
 from app.models.identity import (
     Company,
@@ -54,10 +55,11 @@ MIGRATION_GROUPS: dict[str, list[str]] = {
     "inventory": ["spare_parts", "intervention_parts", "inventory_transactions"],
     "notifications_audit": ["notifications", "audit_logs"],
     "iot": ["iot_devices", "sensors", "sensor_measurements", "anomaly_alerts"],
+    "auth": ["auth_sessions", "refresh_tokens", "auth_throttle"],
 }
 
 __all__ = [
-    "AnomalyAlert", "AuditLog", "Company", "CompanyCounter", "CompanyInvitation",
+    "AnomalyAlert", "AuditLog", "AuthSession", "AuthThrottle", "RefreshToken", "Company", "CompanyCounter", "CompanyInvitation",
     "CompanyMembership", "Department", "Equipment", "EquipmentCategory", "EquipmentDocument",
     "EquipmentDowntimeEvent", "Intervention", "InterventionPart", "InventoryTransaction",
     "IoTDevice", "MIGRATION_GROUPS", "MaintenancePlan", "MaintenancePlanTask",
