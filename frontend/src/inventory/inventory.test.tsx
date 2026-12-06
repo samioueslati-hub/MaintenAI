@@ -315,8 +315,8 @@ describe("stock movements", () => {
     const dialog = await screen.findByRole("dialog");
     await user().click(within(dialog).getByLabelText(/^Retour/));
     await user().type(within(dialog).getByLabelText(/^Quantité/), "2");
-    await user().type(within(dialog).getByLabelText(/Rechercher un bon de travail/), "WO-2026");
-    const select = within(dialog).getByLabelText("Bon de travail d'origine");
+    await user().type(within(dialog).getByLabelText(/Rechercher un ordre de travail/), "WO-2026");
+    const select = within(dialog).getByLabelText("Ordre de travail d'origine");
     await within(select).findByRole("option", { name: "WO-2026-000041 — Fuite séparateur" });
     await user().selectOptions(select, WO);
     expect(dialog).not.toHaveTextContent(WO);

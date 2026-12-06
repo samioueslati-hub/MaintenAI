@@ -280,3 +280,259 @@ export interface WorkOrderSummary {
   title: string;
   status: string;
 }
+
+// ------------------------------------------------------------------------ maintenance (Phase 2.4 API)
+
+export const PRIORITIES = ["low", "medium", "high", "critical"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export const REQUEST_STATUSES = ["submitted", "under_review", "approved", "rejected", "converted"] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+export const WORK_ORDER_STATUSES = ["pending", "assigned", "in_progress", "on_hold", "completed", "cancelled"] as const;
+export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
+export type WorkOrderTarget = "in_progress" | "on_hold" | "completed" | "cancelled";
+
+export const WORK_TYPES = ["corrective", "preventive"] as const;
+export type WorkType = (typeof WORK_TYPES)[number];
+
+export const PLAN_FREQUENCIES = ["daily", "weekly", "monthly", "quarterly", "annually", "custom_days"] as const;
+export type PlanFrequency = (typeof PLAN_FREQUENCIES)[number];
+
+export interface EquipmentRef {
+  id: string;
+  asset_code: string;
+  name: string;
+  archived: boolean;
+}
+
+export interface StatusChange {
+  from_status: string | null;
+  to_status: string;
+  changed_by: PersonRef | null;
+  note: string | null;
+  changed_at: string;
+}
+
+export interface MaintenanceRequest {
+  id: string;
+  reference: string;
+  equipment: EquipmentRef;
+  title: string;
+  description: string;
+  priority: Priority;
+  status: RequestStatus;
+  requested_by: PersonRef;
+  reviewed_by: PersonRef | null;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  work_order_ids: string[];
+  attachment_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MaintenanceRequestDetail extends MaintenanceRequest {
+  status_history: StatusChange[];
+}
+
+export interface RequestInput {
+  equipment_id: string;
+  title: string;
+  description: string;
+  priority: Priority;
+}
+
+export interface ConvertInput {
+  title?: string;
+  description?: string | null;
+  priority?: Priority;
+  due_at?: string | null;
+  assignee_membership_ids?: string[];
+  tasks?: string[];
+  note?: string | null;
+}
+
+export interface RequestAttachment {
+  id: string;
+  request_id: string;
+  attachment_type: "photo" | "document";
+  file_name: string;
+  content_type: string | null;
+  size_bytes: number | null;
+  uploaded_by: PersonRef | null;
+  created_at: string;
+}
+
+export interface Assignment {
+  membership_id: string;
+  full_name: string | null;
+  assigned_by: PersonRef | null;
+  assigned_at: string;
+}
+
+export interface WorkOrderTask {
+  id: string;
+  sequence_number: number;
+  description: string;
+  is_completed: boolean;
+  completed_at: string | null;
+  completed_by: PersonRef | null;
+  notes: string | null;
+  from_plan: boolean;
+}
+
+export interface WorkOrder {
+  id: string;
+  reference: string;
+  equipment: EquipmentRef;
+  request_id: string | null;
+  plan_id: string | null;
+  plan_due_date: string | null;
+  title: string;
+  description: string | null;
+  work_type: WorkType;
+  priority: Priority;
+  status: WorkOrderStatus;
+  due_at: string | null;
+  is_overdue: boolean;
+  started_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  completion_summary: string | null;
+  created_by: PersonRef | null;
+  assignees: Assignment[];
+  task_count: number;
+  tasks_completed: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkOrderDetail extends WorkOrder {
+  tasks: WorkOrderTask[];
+  status_history: StatusChange[];
+}
+
+export interface WorkOrderInput {
+  equipment_id?: string;
+  request_id?: string;
+  title: string;
+  description?: string | null;
+  work_type?: WorkType;
+  priority?: Priority;
+  due_at?: string | null;
+  assignee_membership_ids?: string[];
+  tasks?: { description: string }[];
+}
+
+export interface WorkOrderComment {
+  id: string;
+  author: PersonRef;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Intervention {
+  id: string;
+  work_order_id: string;
+  performed_by: PersonRef;
+  work_performed: string;
+  failure_symptoms: string | null;
+  root_cause: string | null;
+  started_at: string;
+  completed_at: string | null;
+  labor_minutes: number | null;
+  labor_cost: string;
+  other_cost: string;
+  parts_cost: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InterventionInput {
+  work_performed: string;
+  failure_symptoms?: string | null;
+  root_cause?: string | null;
+  started_at: string;
+  completed_at?: string | null;
+  labor_minutes?: number | null;
+  labor_cost?: string;
+  other_cost?: string;
+  /** Another technician: `work_order.manage` only (creation only). */
+  performed_by_membership_id?: string;
+}
+
+export interface PartUse {
+  id: string;
+  intervention_id: string;
+  spare_part_id: string;
+  part_number: string;
+  name: string;
+  quantity_used: number;
+  unit_cost_snapshot: string;
+  total_cost: string;
+  created_at: string;
+}
+
+export interface PlanTask {
+  id: string;
+  sequence_number: number;
+  description: string;
+}
+
+export interface MaintenancePlan {
+  id: string;
+  equipment: EquipmentRef;
+  name: string;
+  description: string | null;
+  frequency: PlanFrequency;
+  interval_value: number;
+  start_date: string;
+  next_due_date: string;
+  assigned_to: PersonRef | null;
+  is_active: boolean;
+  tasks: PlanTask[];
+  work_order_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlanInput {
+  equipment_id: string;
+  name: string;
+  description: string | null;
+  frequency: PlanFrequency;
+  interval_value: number;
+  start_date: string;
+  next_due_date?: string | null;
+  assigned_membership_id: string | null;
+  tasks?: { description: string }[];
+}
+
+export interface GenerateResult {
+  generated: { plan_id: string; due_date: string; work_order_id: string; reference: string; created: boolean }[];
+  skipped_overdue: number;
+  next_due_dates: Record<string, string>;
+}
+
+export interface Member {
+  membership_id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  status: "active" | "disabled";
+  joined_at: string;
+  disabled_at: string | null;
+  role: { id: string; name: string; is_system: boolean; template_key: string | null };
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  is_system: boolean;
+  template_key: string | null;
+  description: string | null;
+  permissions: string[];
+  member_count: number;
+}

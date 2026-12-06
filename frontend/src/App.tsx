@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, type ComponentType, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
 
@@ -52,6 +52,20 @@ const PartEditPage = lazyPage(() => inventory().then((m) => m.PartEditPage));
 const PartDetailPage = lazyPage(() => inventory().then((m) => m.PartDetailPage));
 const ValuationPage = lazyPage(() => inventory().then((m) => m.ValuationPage));
 
+const maintenance = () => import("./maintenance/pages");
+const RequestsListPage = lazyPage(() => maintenance().then((m) => m.RequestsListPage));
+const RequestCreatePage = lazyPage(() => maintenance().then((m) => m.RequestCreatePage));
+const RequestEditPage = lazyPage(() => maintenance().then((m) => m.RequestEditPage));
+const RequestDetailPage = lazyPage(() => maintenance().then((m) => m.RequestDetailPage));
+const WorkOrdersListPage = lazyPage(() => maintenance().then((m) => m.WorkOrdersListPage));
+const WorkOrderCreatePage = lazyPage(() => maintenance().then((m) => m.WorkOrderCreatePage));
+const WorkOrderEditPage = lazyPage(() => maintenance().then((m) => m.WorkOrderEditPage));
+const WorkOrderDetailPage = lazyPage(() => maintenance().then((m) => m.WorkOrderDetailPage));
+const PlansListPage = lazyPage(() => maintenance().then((m) => m.PlansListPage));
+const PlanCreatePage = lazyPage(() => maintenance().then((m) => m.PlanCreatePage));
+const PlanEditPage = lazyPage(() => maintenance().then((m) => m.PlanEditPage));
+const PlanDetailPage = lazyPage(() => maintenance().then((m) => m.PlanDetailPage));
+
 function RequireAuth() {
   const { t } = useTranslation();
   const { status } = useAuth();
@@ -84,7 +98,29 @@ function NotFound() {
   );
 }
 
-const BUILT: string[] = ["equipment", "inventory"];
+const BUILT: string[] = ["equipment", "inventory", "requests", "work-orders", "plans"];
+
+/** A section guarded by `permission`, with routes for its list, creation, detail and edit pages. */
+function section(path: string, permission: string, pages: {
+  list: ReactElement; create: ReactElement; createPermission: string;
+  detail: ReactElement; edit: ReactElement; editPermission?: string; param: string;
+}) {
+  return {
+    path,
+    element: <RequirePermission permission={permission}><Outlet /></RequirePermission>,
+    children: [
+      { index: true, element: pages.list },
+      { path: "new", element: <RequirePermission permission={pages.createPermission}>{pages.create}</RequirePermission> },
+      { path: `:${pages.param}`, element: pages.detail },
+      {
+        // Edit rights depend on the record (requester, assignee, status): the page itself decides.
+        path: `:${pages.param}/edit`,
+        element: pages.editPermission
+          ? <RequirePermission permission={pages.editPermission}>{pages.edit}</RequirePermission> : pages.edit,
+      },
+    ],
+  };
+}
 
 export const routes = [
   {
@@ -140,6 +176,19 @@ export const routes = [
               },
             ],
           },
+          section("requests", "maintenance_request.view", {
+            list: <RequestsListPage />, create: <RequestCreatePage />, createPermission: "maintenance_request.create",
+            detail: <RequestDetailPage />, edit: <RequestEditPage />, param: "requestId",
+          }),
+          section("work-orders", "work_order.view", {
+            list: <WorkOrdersListPage />, create: <WorkOrderCreatePage />, createPermission: "work_order.create",
+            detail: <WorkOrderDetailPage />, edit: <WorkOrderEditPage />, editPermission: "work_order.manage",
+            param: "workOrderId",
+          }),
+          section("plans", "maintenance_plan.view", {
+            list: <PlansListPage />, create: <PlanCreatePage />, createPermission: "maintenance_plan.manage",
+            detail: <PlanDetailPage />, edit: <PlanEditPage />, editPermission: "maintenance_plan.manage", param: "planId",
+          }),
           ...NAV.filter((item) => item.to && !BUILT.includes(item.to)).map((item) => ({
             path: item.to,
             element: <RequirePermission permission={item.permission}><ComingSoon /></RequirePermission>,

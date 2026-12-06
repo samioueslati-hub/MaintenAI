@@ -17,8 +17,19 @@ Current scope:
   and archived filters, low-stock alert), create and edit, part detail with the stock ledger,
   receipts / returns (optionally from a work order) / adjustments (reason and explicit
   confirmation) / opening balance, archive and restore, and stock valuation.
+* **Phase 3.4, maintenance** (`/c/:companyId/requests`, `/work-orders`, `/plans`):
+  * maintenance requests: list with filters, create (also from an equipment page through
+    "Signaler une panne"), edit, review / approve / reject with a reason, photo and document
+    attachments, and conversion into a work order;
+  * work orders: list (status, priority, type, "assigned to me", overdue), create (from an
+    equipment or an approved request), edit, start / hold / resume / complete (summary
+    required) / cancel (reason required), assignees, checklist, comments, interventions
+    (time, labour and other costs) and spare parts used (stock consumption);
+  * preventive plans: list (active, due within 7 days), create, edit, checklist,
+    activate / deactivate, delete (only before any work order exists), generate the next
+    occurrence or every due occurrence.
 
-Other modules show a "Bientôt disponible" page; their API already exists.
+Other modules (team, settings) show a "Bientôt disponible" page; their API already exists.
 
 ## Run
 
@@ -66,6 +77,11 @@ npm run build        # dist/
   offer no movement. Ledger rows keep the unit cost recorded at the time.
 * CSV exports are fetched with the bearer token and saved as a blob (a plain link cannot
   carry the token).
+* Maintenance actions are offered from `src/maintenance/rules.ts`, which mirrors the API's
+  rules (who reviews, which transitions an executor may make, only on work orders assigned
+  to them, only managers cancel...). These are display hints: the API and the database
+  policies decide. Due dates and intervention times are typed in the **company's** time
+  zone and sent as UTC instants (`src/maintenance/time.ts`).
 
 In production, serve `dist/` and the API under the same origin behind the reverse proxy
 (the refresh cookie is `SameSite=Strict` and scoped to `/api/v1/auth`).
@@ -89,6 +105,7 @@ src/pages/        sign-in, registration, company picker
 src/dashboard/    dashboard page, charts, period maths
 src/equipment/    equipment list, form, detail, documents, QR, groups, scanner
 src/inventory/    spare parts list, form, detail and ledger, movements, valuation
+src/maintenance/  requests, work orders (interventions, parts used), preventive plans
 src/components/   shared UI (buttons, fields, dialogs, toasts, pagination, section tabs)
 src/test/         test harness (scripted fetch, whole-app render)
 src/i18n/         i18next setup, fr.ts messages, number/date formatting

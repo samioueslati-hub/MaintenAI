@@ -87,7 +87,8 @@ function History({ equipment }: { equipment: Equipment }) {
               <li key={h.work_order_id} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
                 <div className="min-w-0">
                   <p className="font-medium">
-                    <span className="font-mono text-sm text-ink-2">{h.reference}</span> {h.title}
+                    <Link to={`../../work-orders/${h.work_order_id}`} relative="path"
+                      className="font-mono text-sm text-accent hover:underline">{h.reference}</Link> {h.title}
                   </p>
                   <p className="text-xs text-ink-2">
                     {t(`equipment.history.types.${h.work_type}`)} · {fmt.day(h.completed_at ?? h.created_at, tz)}
@@ -148,7 +149,15 @@ export function EquipmentDetailPage() {
           <StatusBadge status={e.status} /><CriticalityBadge criticality={e.criticality} />
           {e.archived_at && <ArchivedBadge />}
         </span>}
-        actions={manage && (e.archived_at ? (
+        actions={<>
+          {/* Phase 3.4: report a fault on this equipment (the API requires it to be active). */}
+          {can("maintenance_request.create") && !e.archived_at && (
+            <Link to={`../../requests/new?equipment_id=${e.id}`} relative="path"
+              className="rounded-md border border-line bg-surface px-3.5 py-2 text-sm font-medium hover:bg-surface-2">
+              {t("equipment.detail.reportFault")}
+            </Link>
+          )}
+          {manage && (e.archived_at ? (
           <Button variant="secondary" disabled={action.isPending}
             onClick={() => action.mutate("restore", { onSuccess: () => toast(t("equipment.detail.restored")) })}>
             {t("common.restore")}
@@ -162,7 +171,8 @@ export function EquipmentDetailPage() {
               {t("common.archive")}
             </Button>
           </>
-        ))} />
+        ))}
+        </>} />
       {e.archived_at && (
         <Alert tone="info">{t("equipment.detail.archivedBanner", { date: fmt.day(e.archived_at, company.timezone) })}</Alert>
       )}
