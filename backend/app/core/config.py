@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     frontend_url: str | None = None
     invitation_ttl_days: int = Field(default=7, ge=1, le=30)
 
+    # ------------------------------------------------------------------ equipment documents
+    # Local filesystem storage for uploaded files (an S3-compatible backend can replace it).
+    storage_local_path: str = "var/storage"
+    document_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1024, le=200 * 1024 * 1024)
+
     # ------------------------------------------------------------------ rate limiting
     login_account_max_failures: int = Field(default=5, ge=1)
     login_ip_max_failures: int = Field(default=30, ge=1)

@@ -1,4 +1,4 @@
-# MaintenAI – API Security (Phases 2.1–2.2: authentication, authorization, company management)
+# MaintenAI – API Security (Phases 2.1–2.3: authentication, authorization, company & equipment management)
 
 FastAPI · PyJWT (HS256) · Argon2id · PostgreSQL RLS
 
@@ -33,6 +33,12 @@ All under `/api/v1`. Errors are `application/problem+json` (§9).
 | `GET /companies/{company_id}/roles[/{role_id}]` | `user.view` | Roles with permissions and member counts |
 | `POST` / `PATCH` / `DELETE /companies/{company_id}/roles[/{role_id}]` | `role.manage` | Custom roles |
 | `GET /permissions` | bearer | Permission catalogue |
+| `GET` / `POST /companies/{company_id}/departments`, `GET` / `PATCH .../{id}`, `POST .../{id}/archive\|restore` | `equipment.view` / `department.manage` | Departments (§13) |
+| same under `/equipment-categories` | `equipment.view` / `equipment.manage` | Equipment categories |
+| `GET` / `POST /companies/{company_id}/equipment`, `GET` / `PATCH .../{id}`, `POST .../{id}/archive\|restore` | `equipment.view` / `equipment.manage` | Equipment register |
+| `GET .../equipment/by-qr/{qr_token}` | `equipment.view` | Resolve a scanned QR code |
+| `GET .../equipment/{id}/qr`, `POST .../qr/regenerate` | `equipment.view` / `equipment.manage` | QR image (SVG/PNG), new token |
+| `GET` / `POST .../equipment/{id}/documents`, `PATCH` / `DELETE .../documents/{doc}`, `GET .../documents/{doc}/content` | `equipment.view` / `equipment.manage` | Documents |
 
 Interactive documentation: `/api/v1/docs` (disabled when `MAINTENAI_ENVIRONMENT=production`).
 
@@ -230,9 +236,10 @@ Response headers on every response: `X-Content-Type-Options: nosniff`,
 |---|---|
 | 401 | `not_authenticated`, `invalid_credentials`, `invalid_session` |
 | 403 | `csrf_rejected`, `company_access_denied`, `permission_denied`, `invalid_current_password`, `privilege_escalation`, `cannot_modify_self`, `system_role_readonly`, `forbidden` |
-| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `method_not_allowed` |
-| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use` |
-| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission` |
+| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `equipment_not_found`, `department_not_found`, `category_not_found`, `document_not_found`, `document_file_missing`, `method_not_allowed` |
+| 413 / 415 | `file_too_large` / `unsupported_file_type` |
+| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use`, `asset_code_taken`, `equipment_archived`, `equipment_not_archived`, `department_name_taken`, `department_archived`, `department_in_use`, `category_*` (same set) |
+| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission`, `invalid_department`, `invalid_category`, `empty_file` |
 | 429 | `too_many_attempts` (+ `Retry-After`) |
 | 500 | `internal_error` (details only in server logs) |
 
@@ -332,3 +339,60 @@ are not audited. Acceptance is recorded on the invitation itself (`accepted_at`,
 V1 settings are the company's `timezone` (IANA, validated by a database trigger),
 `default_language` (fr/en/ar) and `country`. `slug` (used in URLs) and `status`
 (platform-admin) are not editable.
+
+---
+
+## 13. Equipment management (Phase 2.3)
+
+### Register
+
+* Equipment is **never deleted** (maintenance history must survive): `archive` /
+  `restore`. Archived equipment stays readable but cannot be edited, receive documents or
+  get a new QR token until restored.
+* `asset_code` is unique per company, case-insensitive (`409 asset_code_taken`), limited
+  to `[A-Za-z0-9._/-]`. `company_id`, `qr_token` and `archived_at` cannot be set by
+  clients (extra fields are rejected).
+* Department and category must exist in the same company **and be active**
+  (`422 invalid_department` / `invalid_category`); the composite foreign keys enforce the
+  same-company part in the database as well.
+* Departments and categories are archived, not deleted; archiving is refused while
+  active equipment belongs to them (`409 *_in_use`). Names are unique among active ones.
+* Every write is audited (`equipment.*`, `department.*`, `category.*`,
+  `equipment_document.*`).
+
+### QR codes
+
+* Each item has an opaque 192-bit `qr_token` (database default `app.new_opaque_token()`,
+  regenerated with `secrets.token_urlsafe(24)`). It contains no information.
+* The image encodes `<MAINTENAI_FRONTEND_URL>/scan/<company_id>/<qr_token>`, or
+  `MAINTENAI:EQ:<company_id>:<qr_token>` when no frontend URL is configured.
+* Resolving a token (`GET .../equipment/by-qr/{token}`) requires a signed-in member of
+  that company with `equipment.view`; RLS limits the lookup to the company, so a label
+  photographed by an outsider reveals nothing. Unknown and foreign tokens are both 404.
+* `qr/regenerate` invalidates printed labels (lost or copied label).
+
+### Documents
+
+* Bytes live in a `Storage` backend (`app/core/storage.py`), metadata in
+  `equipment_documents`. The default backend is the local filesystem
+  (`MAINTENAI_STORAGE_LOCAL_PATH`, default `backend/var/storage`, git-ignored); an
+  S3-compatible backend can implement the same protocol (`get_storage` dependency).
+* Storage keys are generated by the server (`<company>/<equipment>/<random>`) and checked
+  against a strict pattern, so client input never reaches a file path.
+* Upload validation: extension allowlist (PDF, PNG, JPEG, WebP, TXT, CSV, DOC/DOCX,
+  XLS/XLSX), **file signature must match the extension**, text files must not contain
+  binary data, SVG/HTML/executables refused (`415`). The stored content type is derived by
+  the server, never taken from the client. Size limit `MAINTENAI_DOCUMENT_MAX_BYTES`
+  (25 MiB), enforced while streaming (`413`; the partial file is removed).
+* File names are display-only: last path segment, control characters stripped, 255 chars.
+* Downloads always use `Content-Disposition: attachment` (RFC 6266 `filename*`),
+  `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`, so an uploaded
+  file can never execute in the application's origin.
+* Consistency: bytes are written first, then the row is inserted. If the request fails
+  **or the commit fails**, a rollback hook (`on_rollback` in `api/deps.py`) deletes the
+  file. On delete, the row is removed and the file is deleted by a background task that
+  runs only after the commit. Residual risk: a process crash between the two steps can
+  leave an orphan file (never an orphan row pointing at nothing); a periodic sweep
+  comparing storage with `equipment_documents` should be added with the S3 backend.
+* Not yet: virus scanning (recommended before opening uploads to many users), the
+  equipment cover image (`equipment.image_storage_key` is unused; use a `photo` document).

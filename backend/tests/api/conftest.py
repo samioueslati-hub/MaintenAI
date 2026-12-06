@@ -183,3 +183,25 @@ def org(make_client) -> Org:
 @pytest.fixture
 def other_org(make_client) -> Org:
     return build_org(make_client)
+
+
+# ------------------------------------------------------------------------ equipment (Phase 2.3)
+
+
+@pytest.fixture(autouse=True)
+def isolated_storage(api_app, tmp_path):
+    """Uploaded files go to a per-test directory, never to backend/var."""
+    from app.core.storage import LocalStorage, get_storage
+
+    storage = LocalStorage(tmp_path / "storage")
+    api_app.dependency_overrides[get_storage] = lambda: storage
+    yield storage
+    api_app.dependency_overrides.pop(get_storage, None)
+
+
+def make_equipment(org: Org, actor: Account | None = None, **fields) -> dict:
+    actor = actor or org.admin
+    body = {"asset_code": f"EQ-{uuid.uuid4().hex[:8]}", "name": "Presse hydraulique", **fields}
+    response = actor.client.post(org.url("/equipment"), headers=actor.headers, json=body)
+    assert response.status_code == 201, response.text
+    return response.json()

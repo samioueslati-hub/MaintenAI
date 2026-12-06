@@ -50,7 +50,7 @@ backend/
   app/db/tenant.py               tenant_session / user_session / anonymous_session
   app/db/seed.py, seed_data.py   permission catalogue and system role templates
   app/core/                      errors (problem+json), security (Argon2, JWT, HMAC), client IP,
-                                 mailer interface
+                                 mailer interface, file storage, upload validation
   app/models/                    identity, equipment, maintenance, work_orders, inventory,
                                  notifications (+audit), iot, auth (sessions, throttle)
   app/schemas/                   Pydantic request/response models

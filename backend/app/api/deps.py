@@ -11,6 +11,7 @@ success response for data that was not stored.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from app.db.tenant import SessionFactory, TenantContext, current_tenant, tenant_
 from app.repositories import auth_sessions
 
 CSRF_HEADER = "X-CSRF-Token"
+ROLLBACK_CLEANUPS_KEY = "maintenai.rollback_cleanups"
 
 _bearer = HTTPBearer(auto_error=False, scheme_name="AccessToken",
                      description="Short-lived JWT access token from /auth/login or /auth/refresh.")
@@ -101,9 +103,26 @@ def get_tenant_db(
     """Verified tenant transaction. 401 if the login session is revoked, 403
     ``company_access_denied`` if the user is not an active member of an active company
     (indistinguishable from a company that does not exist)."""
-    with tenant_session(principal.user_id, company_id, session_factory=session_factory,
-                        before_resolve=_require_active_session(principal)) as db:
-        yield db
+    cleanups: list[Callable[[], None]] = []
+    try:
+        with tenant_session(principal.user_id, company_id, session_factory=session_factory,
+                            before_resolve=_require_active_session(principal)) as db:
+            db.info[ROLLBACK_CLEANUPS_KEY] = cleanups
+            yield db
+    except BaseException:
+        # The transaction rolled back (request error or failed COMMIT): undo side effects
+        # outside the database, e.g. delete a file that was already written to storage.
+        for cleanup in cleanups:
+            try:
+                cleanup()
+            except Exception:  # noqa: BLE001 - never mask the original error
+                logging.getLogger("maintenai.api").exception("rollback cleanup failed")
+        raise
+
+
+def on_rollback(db: Session, cleanup: Callable[[], None]) -> None:
+    """Run ``cleanup`` if this request's tenant transaction does not commit."""
+    db.info[ROLLBACK_CLEANUPS_KEY].append(cleanup)
 
 
 UserDb = Annotated[Session, Depends(get_user_db, scope="function")]

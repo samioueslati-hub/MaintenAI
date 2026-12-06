@@ -122,6 +122,12 @@ _NAMED_CONSTRAINTS: dict[str, tuple[int, str, str]] = {
     "uq_roles_company_id_name_lower": (409, "role_name_taken", "A role with this name already exists."),
     "uq_company_invitations_pending_email": (409, "invitation_pending",
                                              "A pending invitation for this e-mail already exists."),
+    "uq_departments_active_name": (409, "department_name_taken",
+                                   "An active department with this name already exists."),
+    "uq_equipment_categories_active_name": (409, "category_name_taken",
+                                            "An active category with this name already exists."),
+    "uq_equipment_company_id_asset_code_lower": (409, "asset_code_taken",
+                                                 "Another equipment item already uses this asset code."),
 }
 
 
@@ -188,6 +194,8 @@ def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
         404: "Not found.",
         409: "Conflict with the current state (e.g. duplicate value).",
         422: "Validation error.",
+        413: "The uploaded file is too large.",
+        415: "The file type is not allowed or does not match its content.",
         429: "Too many attempts; see the Retry-After header.",
     }
     return {
