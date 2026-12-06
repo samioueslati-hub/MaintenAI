@@ -1,0 +1,71 @@
+# MaintenAI frontend
+
+React 19 + TypeScript + Vite, TanStack Query, React Router, Tailwind CSS 4, Recharts,
+i18next (French interface, translation-ready).
+
+Current scope (Phase 3.1): sign-in, registration, session restore, company picker and
+creation, app shell with permission-filtered navigation, and the KPI dashboard (period
+picker, KPI tiles, charts with table views, CSV exports). Other modules show a
+"Bientôt disponible" page; their API already exists.
+
+## Run
+
+```bash
+# API (from backend/): uv run uvicorn app.main:app --port 8001
+cd frontend
+npm install
+npm run dev          # http://localhost:5173
+```
+
+Vite proxies `/api` to `http://127.0.0.1:8001` (override with `MAINTENAI_API_URL`).
+The browser therefore only talks to one origin: no CORS setting is needed in
+`backend/.env`, and the API's Origin check accepts the requests.
+
+```bash
+npm test             # Vitest + Testing Library
+npm run typecheck
+npm run build        # dist/
+```
+
+## Security model (matches docs/api-security.md)
+
+* **Access token in memory only** (never localStorage/sessionStorage). A reload restores
+  the session through the HttpOnly refresh cookie (`Path=/api/v1/auth`), which JavaScript
+  cannot read.
+* `/auth/refresh` and `/auth/logout` send `X-CSRF-Token`, taken from the last token
+  response or, after a reload, from the readable CSRF cookie.
+* Refresh is single-flight: concurrent 401s share one rotation. A `409 refresh_conflict`
+  (another tab rotated first) is retried once with the cookie the other tab received. If
+  the session cannot be renewed the user is signed out and the query cache is cleared.
+* Permissions only hide navigation and buttons; the API enforces every check. The company
+  id in the URL is verified with `GET /companies/{id}/context` before anything renders.
+* Only the last company **id** is kept in localStorage, to reopen it.
+* CSV exports are fetched with the bearer token and saved as a blob (a plain link cannot
+  carry the token).
+
+In production, serve `dist/` and the API under the same origin behind the reverse proxy
+(the refresh cookie is `SameSite=Strict` and scoped to `/api/v1/auth`).
+
+## Layout
+
+```
+src/api/          fetch client (tokens, refresh, errors), response types
+src/auth/         AuthProvider (restore, login, logout)
+src/company/      company context and permission checks
+src/layout/       app shell, navigation, permission guard
+src/pages/        sign-in, registration, company picker
+src/dashboard/    dashboard page, charts, period maths
+src/i18n/         i18next setup, fr.ts messages, number/date formatting
+```
+
+## Charts
+
+Single-series bars in categorical slot 1, thin marks with rounded ends, recessive grid,
+value labels at bar ends, a hover tooltip per bar and a table view for each chart.
+Critical figures (overdue work) use an icon and a label, never colour alone. Light and
+dark themes are separate token sets in `src/index.css`.
+
+## Adding a language
+
+Copy `src/i18n/fr.ts` to e.g. `en.ts` with the same keys and register it in
+`src/i18n/index.ts`.

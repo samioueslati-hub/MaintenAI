@@ -5,7 +5,9 @@ PostgreSQL with row-level security): authentication, company management, equipme
 register with QR codes and documents, and maintenance (requests, work orders,
 assignments, interventions, preventive plans, equipment history), inventory (spare
 parts, stock ledger, parts used, low-stock alerts) and reporting (dashboard KPIs,
-downtime events, CSV exports). No frontend, IoT ingestion or AI features yet.
+downtime events, CSV exports). **Frontend** (React, `frontend/`): sign-in, company
+picker and the KPI dashboard; see [frontend/README.md](frontend/README.md). No IoT
+ingestion or AI features yet.
 
 Full schema reference: [docs/database.md](docs/database.md). API security and
 authorization rules: [docs/api-security.md](docs/api-security.md).
