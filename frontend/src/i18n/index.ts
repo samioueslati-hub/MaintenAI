@@ -46,6 +46,11 @@ export const fmt = {
   },
   time: (iso: string, timeZone?: string) =>
     new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(iso)),
+  /** The calendar day of a timestamp, as seen in the given (company) time zone. */
+  day: (iso: string, timeZone: string) =>
+    new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone }).format(new Date(iso)),
+  /** Day and time of a timestamp in the given (company) time zone. */
+  dateTime: (iso: string, timeZone: string) => `${fmt.day(iso, timeZone)} ${fmt.time(iso, timeZone)}`,
 };
 
 export default i18n;

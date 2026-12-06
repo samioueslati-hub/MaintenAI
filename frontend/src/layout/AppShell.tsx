@@ -5,7 +5,7 @@ import { Link, NavLink, Navigate, Outlet, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { CompanyProvider, lastCompany, useCompany, useCompanyContextQuery } from "../company/CompanyContext";
-import { Alert, Button, FullPageSpinner } from "../components/ui";
+import { Alert, Button, FullPageSpinner, ToastProvider } from "../components/ui";
 import { errorMessage } from "../i18n";
 
 /** Navigation entries; each is shown only when the role has its permission. */
@@ -100,7 +100,9 @@ export function CompanyLayout() {
   }
   return (
     <CompanyProvider context={context.data}>
-      <Shell />
+      <ToastProvider>
+        <Shell />
+      </ToastProvider>
     </CompanyProvider>
   );
 }
@@ -125,6 +127,6 @@ export function ComingSoon() {
 
 /** Pages that need a permission the role lacks redirect to the company home. */
 export function RequirePermission({ permission, children }: { permission: string; children: React.ReactNode }) {
-  const { can } = useCompany();
-  return can(permission) ? children : <Navigate to=".." relative="path" replace />;
+  const { can, company } = useCompany();
+  return can(permission) ? children : <Navigate to={`/c/${company.id}`} replace />;
 }

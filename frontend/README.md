@@ -3,10 +3,22 @@
 React 19 + TypeScript + Vite, TanStack Query, React Router, Tailwind CSS 4, Recharts,
 i18next (French interface, translation-ready).
 
-Current scope (Phase 3.1): sign-in, registration, session restore, company picker and
-creation, app shell with permission-filtered navigation, and the KPI dashboard (period
-picker, KPI tiles, charts with table views, CSV exports). Other modules show a
-"Bientôt disponible" page; their API already exists.
+Current scope:
+
+* **Phase 3.1**: sign-in, registration, session restore, company picker and creation, app
+  shell with permission-filtered navigation, and the KPI dashboard (period picker, KPI
+  tiles, charts with table views, CSV exports).
+* **Phase 3.2, equipment** (`/c/:companyId/equipment`): fleet list (search, status,
+  criticality, department and category filters in the URL, pagination), create and edit
+  forms, detail page (overview, documents, QR code, work-order history), department and
+  category management, and a QR scanner (camera via BarcodeDetector or jsQR, or manual
+  entry).
+* **Phase 3.3, inventory** (`/c/:companyId/inventory`): spare parts list (search, low-stock
+  and archived filters, low-stock alert), create and edit, part detail with the stock ledger,
+  receipts / returns (optionally from a work order) / adjustments (reason and explicit
+  confirmation) / opening balance, archive and restore, and stock valuation.
+
+Other modules show a "Bientôt disponible" page; their API already exists.
 
 ## Run
 
@@ -40,11 +52,31 @@ npm run build        # dist/
 * Permissions only hide navigation and buttons; the API enforces every check. The company
   id in the URL is verified with `GET /companies/{id}/context` before anything renders.
 * Only the last company **id** is kept in localStorage, to reopen it.
+* Equipment documents are uploaded as multipart and downloaded with the bearer token; the
+  storage key is never requested or shown. The browser checks extension, emptiness and
+  the 25 MiB size before uploading. The API keeps the real limit (`MAINTENAI_DOCUMENT_MAX_BYTES`)
+  and enforces it either way.
+* QR images are fetched with the bearer token and shown as `<img>` object URLs, so the SVG
+  cannot run scripts. The token itself is not displayed.
+* Stock is never edited from a form: every change is a `POST .../transactions` movement, and
+  the page shows the balance the API returns. Overdraws are refused before sending when the
+  part forbids negative stock, and the API's `409 insufficient_stock` is shown on the
+  quantity either way. Negative stock can only be switched on by `company.manage`
+  holders (the checkbox is disabled otherwise and the API enforces it). Archived parts
+  offer no movement. Ledger rows keep the unit cost recorded at the time.
 * CSV exports are fetched with the bearer token and saved as a blob (a plain link cannot
   carry the token).
 
 In production, serve `dist/` and the API under the same origin behind the reverse proxy
 (the refresh cookie is `SameSite=Strict` and scoped to `/api/v1/auth`).
+
+## QR labels and deep links
+
+The API encodes `<MAINTENAI_FRONTEND_URL>/scan/<company_id>/<qr_token>` in each label when
+`MAINTENAI_FRONTEND_URL` is set in `backend/.env`, otherwise `MAINTENAI:EQ:<company_id>:<token>`.
+The `/scan/:companyId/:token` route resolves either form after sign-in, and only for
+members with `equipment.view` in that company. A code from another company opens that
+company's link instead of searching the current one.
 
 ## Layout
 
@@ -55,6 +87,10 @@ src/company/      company context and permission checks
 src/layout/       app shell, navigation, permission guard
 src/pages/        sign-in, registration, company picker
 src/dashboard/    dashboard page, charts, period maths
+src/equipment/    equipment list, form, detail, documents, QR, groups, scanner
+src/inventory/    spare parts list, form, detail and ledger, movements, valuation
+src/components/   shared UI (buttons, fields, dialogs, toasts, pagination, section tabs)
+src/test/         test harness (scripted fetch, whole-app render)
 src/i18n/         i18next setup, fr.ts messages, number/date formatting
 ```
 

@@ -78,3 +78,19 @@ body {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Printing from the QR tab prints only the equipment label. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .qr-label,
+  .qr-label * {
+    visibility: visible;
+  }
+  .qr-label {
+    position: absolute;
+    inset: 0 auto auto 0;
+    border: 0;
+  }
+}

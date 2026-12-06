@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Outlet, createBrowserRouter, useLocation } from "react-router";
 
@@ -6,6 +6,8 @@ import { useAuth } from "./auth/AuthProvider";
 import { lastCompany } from "./company/CompanyContext";
 import { FullPageSpinner } from "./components/ui";
 import { CompanyHome, CompanyLayout, ComingSoon, NAV, RequirePermission } from "./layout/AppShell";
+import { EquipmentLayout } from "./equipment/EquipmentLayout";
+import { InventoryLayout } from "./inventory/InventoryLayout";
 import { LoginPage, RegisterPage } from "./pages/AuthPages";
 import { CompaniesPage } from "./pages/CompaniesPage";
 
@@ -20,6 +22,35 @@ function LazyDashboard() {
     </Suspense>
   );
 }
+
+/** A page loaded on first use, with the standard loading state meanwhile. */
+function lazyPage<P extends object = object>(load: () => Promise<ComponentType<P>>) {
+  const Page = lazy(() => load().then((component) => ({ default: component })));
+  return function LazyPage(props: P) {
+    const { t } = useTranslation();
+    return (
+      <Suspense fallback={<FullPageSpinner label={t("common.loading")} />}>
+        <Page {...props} />
+      </Suspense>
+    );
+  };
+}
+
+const equipment = () => import("./equipment/pages");
+const EquipmentListPage = lazyPage(() => equipment().then((m) => m.EquipmentListPage));
+const EquipmentCreatePage = lazyPage(() => equipment().then((m) => m.EquipmentCreatePage));
+const EquipmentEditPage = lazyPage(() => equipment().then((m) => m.EquipmentEditPage));
+const EquipmentDetailPage = lazyPage(() => equipment().then((m) => m.EquipmentDetailPage));
+const GroupsPage = lazyPage(() => equipment().then((m) => m.GroupsPage));
+const ScanPage = lazyPage(() => equipment().then((m) => m.ScanPage));
+const ScanLinkPage = lazyPage(() => equipment().then((m) => m.ScanLinkPage));
+
+const inventory = () => import("./inventory/pages");
+const PartsListPage = lazyPage(() => inventory().then((m) => m.PartsListPage));
+const PartCreatePage = lazyPage(() => inventory().then((m) => m.PartCreatePage));
+const PartEditPage = lazyPage(() => inventory().then((m) => m.PartEditPage));
+const PartDetailPage = lazyPage(() => inventory().then((m) => m.PartDetailPage));
+const ValuationPage = lazyPage(() => inventory().then((m) => m.ValuationPage));
 
 function RequireAuth() {
   const { t } = useTranslation();
@@ -53,6 +84,8 @@ function NotFound() {
   );
 }
 
+const BUILT: string[] = ["equipment", "inventory"];
+
 export const routes = [
   {
     element: <PublicOnly />,
@@ -71,10 +104,54 @@ export const routes = [
         element: <CompanyLayout />,
         children: [
           { index: true, element: <CompanyHome dashboard={<LazyDashboard />} /> },
-          ...NAV.filter((item) => item.to).map((item) => ({
+          {
+            path: "equipment",
+            element: <RequirePermission permission="equipment.view"><EquipmentLayout /></RequirePermission>,
+            children: [
+              { index: true, element: <EquipmentListPage /> },
+              {
+                path: "new",
+                element: <RequirePermission permission="equipment.manage"><EquipmentCreatePage /></RequirePermission>,
+              },
+              { path: "departments", element: <GroupsPage type="departments" /> },
+              { path: "categories", element: <GroupsPage type="categories" /> },
+              { path: "scan", element: <ScanPage /> },
+              { path: ":equipmentId", element: <EquipmentDetailPage /> },
+              {
+                path: ":equipmentId/edit",
+                element: <RequirePermission permission="equipment.manage"><EquipmentEditPage /></RequirePermission>,
+              },
+            ],
+          },
+          {
+            path: "inventory",
+            element: <RequirePermission permission="spare_part.view"><InventoryLayout /></RequirePermission>,
+            children: [
+              { index: true, element: <PartsListPage /> },
+              {
+                path: "new",
+                element: <RequirePermission permission="spare_part.manage"><PartCreatePage /></RequirePermission>,
+              },
+              { path: "valuation", element: <ValuationPage /> },
+              { path: ":partId", element: <PartDetailPage /> },
+              {
+                path: ":partId/edit",
+                element: <RequirePermission permission="spare_part.manage"><PartEditPage /></RequirePermission>,
+              },
+            ],
+          },
+          ...NAV.filter((item) => item.to && !BUILT.includes(item.to)).map((item) => ({
             path: item.to,
             element: <RequirePermission permission={item.permission}><ComingSoon /></RequirePermission>,
           })),
+        ],
+      },
+      {
+        // Deep link encoded in printed QR labels (MAINTENAI_FRONTEND_URL/scan/<company>/<token>).
+        path: "/scan/:companyId/:token",
+        element: <CompanyLayout />,
+        children: [
+          { index: true, element: <RequirePermission permission="equipment.view"><ScanLinkPage /></RequirePermission> },
         ],
       },
     ],

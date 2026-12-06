@@ -81,8 +81,8 @@ test("signed-out visitors are sent to the login page, then into their company", 
   const router = renderAt("/");
   expect(await screen.findByRole("heading", { name: "Connexion" })).toBeInTheDocument();
 
-  await userEvent.type(screen.getByLabelText("Adresse e-mail"), "a@example.test");
-  await userEvent.type(screen.getByLabelText("Mot de passe"), "correct horse battery");
+  await userEvent.type(screen.getByLabelText(/Adresse e-mail/), "a@example.test");
+  await userEvent.type(screen.getByLabelText(/Mot de passe/), "correct horse battery");
   await userEvent.click(screen.getByRole("button", { name: "Se connecter" }));
 
   expect(await screen.findByRole("heading", { name: "Tableau de bord" }, { timeout: 5000 })).toBeInTheDocument();
@@ -95,8 +95,8 @@ test("signed-out visitors are sent to the login page, then into their company", 
 test("wrong credentials show the generic message", async () => {
   respond({ "/api/v1/auth/login": () => json(401, { code: "invalid_credentials", detail: "x" }) });
   renderAt("/login");
-  await userEvent.type(await screen.findByLabelText("Adresse e-mail"), "a@example.test");
-  await userEvent.type(screen.getByLabelText("Mot de passe"), "nope");
+  await userEvent.type(await screen.findByLabelText(/Adresse e-mail/), "a@example.test");
+  await userEvent.type(screen.getByLabelText(/Mot de passe/), "nope");
   await userEvent.click(screen.getByRole("button", { name: "Se connecter" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Adresse e-mail ou mot de passe incorrect.");
 });
@@ -129,7 +129,7 @@ test("the session is restored from the refresh cookie and the dashboard shows th
 
 test("roles without analytics.view land on their first module, without exports", async () => {
   const router = await signedIn(["equipment.view", "work_order.view"]);
-  expect(await screen.findByRole("heading", { name: "Bientôt disponible" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Équipements" })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/c/c1/equipment");
   expect(screen.queryByRole("button", { name: /Ordres de travail/ })).not.toBeInTheDocument();
 });

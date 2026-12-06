@@ -145,7 +145,9 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
   const { method = "GET", body, query, signal, auth = true } = options;
   const attempt = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const multipart = body instanceof FormData;
+    // The browser sets the multipart boundary itself.
+    if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
     if (auth) {
       const token = await bearer();
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -153,7 +155,7 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
     return fetch(url(path, query), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
       credentials: "same-origin",
       signal,
     });
@@ -176,6 +178,12 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const response = await send(path, options);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+/** An authenticated binary resource (e.g. a QR image) for display through an object URL. */
+export async function fetchBlob(path: string, query?: RequestOptions["query"], signal?: AbortSignal): Promise<Blob> {
+  const response = await send(path, { query, signal });
+  return response.blob();
 }
 
 /** Downloads an authenticated file (CSV exports need the bearer token, so no plain link). */
