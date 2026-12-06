@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from typing import Annotated, Literal
-from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -21,7 +20,7 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import ClientInet, TenantDb, on_rollback, require_permission
-from app.core.config import get_settings
+from app.api.uploads import DOWNLOAD_RESPONSES, UPLOAD_FORM_LIMITS, attachment_response
 from app.core.errors import error_responses
 from app.core.storage import Storage, get_storage
 from app.db.tenant import TenantContext
@@ -36,7 +35,8 @@ from app.schemas.equipment import (
     EquipmentStatus,
     EquipmentUpdate,
 )
-from app.services import document_service, equipment_service
+from app.schemas.work_orders import EquipmentHistory
+from app.services import document_service, equipment_service, intervention_service
 
 router = APIRouter(prefix="/companies/{company_id}/equipment", tags=["equipment"])
 
@@ -44,12 +44,6 @@ CanView = Annotated[TenantContext, Depends(require_permission("equipment.view"))
 CanManage = Annotated[TenantContext, Depends(require_permission("equipment.manage"))]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 _MANAGE = "Requires `equipment.manage`. Audited."
-# Whole multipart body: the file plus headers/boundaries. The exact per-file limit is
-# enforced while streaming to storage; this cap (applied by app.core.body_limit, see
-# app.main) stops oversized bodies at the socket. Every other route gets the JSON limit.
-UPLOAD_MAX_BODY = get_settings().document_max_bytes + 64 * 1024
-UPLOAD_PATH = r"/companies/[^/]+/equipment/[^/]+/documents"
-UPLOAD_FORM_LIMITS = {"max_files": 1, "max_fields": 4, "max_part_size": 1024}
 
 
 # ------------------------------------------------------------------------ register
@@ -118,6 +112,19 @@ def restore_equipment(equipment_id: uuid.UUID, db: TenantDb, ctx: CanManage, ip:
     return equipment_service.restore_equipment(db, equipment_id, ip)
 
 
+CanViewHistory = Annotated[TenantContext, Depends(require_permission("equipment.view", "work_order.view"))]
+
+
+@router.get("/{equipment_id}/history", response_model=EquipmentHistory, summary="Maintenance history",
+            description="Every work order of the equipment (archived equipment included), newest first, with "
+                        "intervention counts, labour time, costs and technicians, plus totals. Requires "
+                        "`equipment.view` and `work_order.view`.",
+            responses=error_responses(401, 403, 404, 422))
+def equipment_history(equipment_id: uuid.UUID, db: TenantDb, ctx: CanViewHistory,
+                      page: Annotated[PageParams, Depends(page_params)]) -> EquipmentHistory:
+    return intervention_service.equipment_history(db, equipment_id, limit=page.limit, offset=page.offset)
+
+
 # ------------------------------------------------------------------------ QR codes
 
 
@@ -183,23 +190,12 @@ def upload_document(
     summary="Download a document",
     description="Always served as an attachment with a sandboxing CSP. Requires `equipment.view`.",
     response_class=StreamingResponse,
-    responses={200: {"content": {"application/octet-stream": {}}, "description": "The file."},
-               **error_responses(401, 403, 404, 422)},
+    responses={**DOWNLOAD_RESPONSES, **error_responses(401, 403, 404, 422)},
 )
 def download_document(equipment_id: uuid.UUID, document_id: uuid.UUID, db: TenantDb, ctx: CanView,
                       storage: StorageDep) -> StreamingResponse:
     document, chunks = document_service.open_document(db, storage, equipment_id, document_id)
-    ascii_name = document.file_name.encode("ascii", "ignore").decode().replace('"', "") or "document"
-    headers = {
-        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; "
-                               f"filename*=UTF-8''{quote(document.file_name)}",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-        "X-Content-Type-Options": "nosniff",
-    }
-    if document.size_bytes is not None:
-        headers["Content-Length"] = str(document.size_bytes)
-    return StreamingResponse(chunks, media_type=document.content_type or "application/octet-stream",
-                             headers=headers)
+    return attachment_response(document.file_name, document.content_type, document.size_bytes, chunks)
 
 
 @router.patch("/{equipment_id}/documents/{document_id}", response_model=DocumentRead,

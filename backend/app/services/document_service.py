@@ -13,21 +13,15 @@ from typing import BinaryIO
 
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
-from app.core.file_types import (
-    SNIFF_BYTES,
-    UnsupportedFile,
-    content_type_for,
-    detect,
-    safe_file_name,
-)
-from app.core.storage import Storage, TooLarge, new_document_key
+from app.core.file_types import content_type_for, safe_file_name
+from app.core.storage import Storage
 from app.db.tenant import TenantContext
 from app.models import EquipmentDocument
 from app.repositories import audit
 from app.repositories import equipment as repo
 from app.schemas.equipment import DocumentRead, DocumentUpdate
+from app.services import uploads
 from app.services.equipment_service import EquipmentArchived, _load
 
 logger = logging.getLogger("maintenai.documents")
@@ -36,18 +30,6 @@ logger = logging.getLogger("maintenai.documents")
 class DocumentNotFound(NotFound):
     code = "document_not_found"
     detail = "The document was not found."
-
-
-class UnsupportedDocument(AppError):
-    status, code = 415, "unsupported_file_type"
-
-
-class DocumentTooLarge(AppError):
-    status, code = 413, "file_too_large"
-
-
-class EmptyDocument(AppError):
-    status, code, detail = 422, "empty_file", "The uploaded file is empty."
 
 
 class ExtensionChange(AppError):
@@ -92,32 +74,21 @@ def upload(db: Session, ctx: TenantContext, storage: Storage, *, equipment_id: u
     if equipment.archived_at is not None:
         raise EquipmentArchived()
 
-    name = safe_file_name(file_name)
-    head = source.read(SNIFF_BYTES)
-    if not head:
-        raise EmptyDocument()
-    try:
-        content_type = detect(name, head)
-    except UnsupportedFile as exc:
-        raise UnsupportedDocument(str(exc).capitalize() + ".") from None
-
-    limit = get_settings().document_max_bytes
-    key = new_document_key(ctx.company_id, equipment.id)
-    try:
-        size = storage.put(key, source, max_bytes=limit, head=head)
-    except TooLarge:
-        raise DocumentTooLarge(f"The file exceeds the {limit // (1024 * 1024)} MiB limit.") from None
+    stored = uploads.store(storage, company_id=ctx.company_id, owner_id=equipment.id,
+                           file_name=file_name, source=source)
+    key = stored.key
     try:
         equipment = _load(db, equipment_id, for_share=True)
         if equipment.archived_at is not None:  # archived while the file was being written
             raise EquipmentArchived()
         doc = repo.add(db, EquipmentDocument(
-            equipment_id=equipment.id, file_name=name, storage_key=key, content_type=content_type,
-            size_bytes=size, document_type=document_type, uploaded_by_membership_id=ctx.membership_id,
+            equipment_id=equipment.id, file_name=stored.file_name, storage_key=key,
+            content_type=stored.content_type, size_bytes=stored.size, document_type=document_type,
+            uploaded_by_membership_id=ctx.membership_id,
         ))
         audit.record(db, action="equipment_document.uploaded", entity_type="equipment_document",
-                     entity_id=doc.id, changes={"equipment_id": equipment.id, "file_name": name,
-                                                "size_bytes": size}, ip_address=ip)
+                     entity_id=doc.id, changes={"equipment_id": equipment.id, "file_name": stored.file_name,
+                                                "size_bytes": stored.size}, ip_address=ip)
     except BaseException:
         storage.delete(key)
         raise

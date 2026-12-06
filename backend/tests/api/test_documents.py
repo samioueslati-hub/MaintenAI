@@ -257,7 +257,7 @@ def test_anonymous_uploads_are_refused_before_the_body_is_read(client, multipart
 
 
 def test_oversized_upload_body_is_cut_off(org, isolated_storage, settings):
-    from app.api.v1.routes.equipment import UPLOAD_MAX_BODY
+    from app.api.uploads import UPLOAD_MAX_BODY
 
     equipment = make_equipment(org)
     content = b"%PDF-" + b"0" * UPLOAD_MAX_BODY

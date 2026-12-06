@@ -1,6 +1,18 @@
 from fastapi import APIRouter
 
-from app.api.v1.routes import auth, companies, equipment, groups, invitations, me, members, roles
+from app.api.v1.routes import (
+    auth,
+    companies,
+    equipment,
+    groups,
+    invitations,
+    maintenance_plans,
+    maintenance_requests,
+    me,
+    members,
+    roles,
+    work_orders,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -14,3 +26,6 @@ api_router.include_router(roles.catalogue_router)
 api_router.include_router(groups.departments_router)
 api_router.include_router(groups.categories_router)
 api_router.include_router(equipment.router)
+api_router.include_router(maintenance_requests.router)
+api_router.include_router(work_orders.router)
+api_router.include_router(maintenance_plans.router)

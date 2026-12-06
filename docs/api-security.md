@@ -39,6 +39,19 @@ All under `/api/v1`. Errors are `application/problem+json` (§9).
 | `GET .../equipment/by-qr/{qr_token}` | `equipment.view` | Resolve a scanned QR code |
 | `GET .../equipment/{id}/qr`, `POST .../qr/regenerate` | `equipment.view` / `equipment.manage` | QR image (SVG/PNG), new token |
 | `GET` / `POST .../equipment/{id}/documents`, `PATCH` / `DELETE .../documents/{doc}`, `GET .../documents/{doc}/content` | `equipment.view` / `equipment.manage` | Documents |
+| `GET .../equipment/{id}/history` | `equipment.view` + `work_order.view` | Maintenance history with totals (§14) |
+| `GET` / `POST /companies/{company_id}/maintenance-requests`, `GET` / `PATCH .../{id}` | `maintenance_request.view` / `.create`; edit: requester or reviewer | Maintenance requests (§14) |
+| `POST .../maintenance-requests/{id}/review\|approve\|reject` | `maintenance_request.review` | Review workflow |
+| `POST .../maintenance-requests/{id}/convert` | `maintenance_request.review` + `work_order.create` | Create the work order |
+| `GET` / `POST .../maintenance-requests/{id}/attachments`, `GET .../{att}/content`, `DELETE .../{att}` | `maintenance_request.view`; change: requester or reviewer | Photos / documents |
+| `GET` / `POST /companies/{company_id}/work-orders`, `GET` / `PATCH .../{id}` | `work_order.view` / `.create` / `.manage` | Work orders |
+| `POST .../work-orders/{id}/status` | `work_order.manage`, or `work_order.execute` + assigned | Start / hold / resume / complete / cancel |
+| `POST` / `DELETE .../work-orders/{id}/assignments[/{membership_id}]` | `work_order.assign` | Technician assignments |
+| `GET` / `POST` / `PATCH` / `DELETE .../work-orders/{id}/tasks[/{task}]` | view; tick: manage or assigned executor; edit: `work_order.manage` | Checklist |
+| `GET` / `POST` / `PATCH .../work-orders/{id}/comments[/{c}]` | view; post: creator, manager or assigned; edit: author | Comments |
+| `GET` / `POST` / `PATCH .../work-orders/{id}/interventions[/{i}]` | view; record: `intervention.record` + manage or assigned | Interventions |
+| `GET` / `POST /companies/{company_id}/maintenance-plans`, `GET` / `PATCH` / `DELETE .../{id}`, `PUT .../{id}/tasks`, `POST .../{id}/activate\|deactivate` | `maintenance_plan.view` / `.manage` | Preventive plans |
+| `POST .../maintenance-plans/{id}/generate`, `POST .../maintenance-plans/generate-due` | `maintenance_plan.manage` + `work_order.create` | Generate preventive work orders |
 
 Interactive documentation: `/api/v1/docs` (disabled when `MAINTENAI_ENVIRONMENT=production`).
 
@@ -235,11 +248,12 @@ Response headers on every response: `X-Content-Type-Options: nosniff`,
 | Status | `code` values |
 |---|---|
 | 401 | `not_authenticated`, `invalid_credentials`, `invalid_session` |
-| 403 | `csrf_rejected`, `company_access_denied`, `permission_denied`, `invalid_current_password`, `privilege_escalation`, `cannot_modify_self`, `system_role_readonly`, `forbidden` |
-| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `equipment_not_found`, `department_not_found`, `category_not_found`, `document_not_found`, `document_file_missing`, `method_not_allowed` |
-| 413 / 415 | `file_too_large` / `unsupported_file_type` |
-| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use`, `asset_code_taken`, `equipment_archived`, `equipment_not_archived`, `department_name_taken`, `department_archived`, `department_in_use`, `category_*` (same set) |
-| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission`, `invalid_department`, `invalid_category`, `empty_file` |
+| 403 | `csrf_rejected`, `company_access_denied`, `permission_denied`, `invalid_current_password`, `privilege_escalation`, `cannot_modify_self`, `system_role_readonly`, `forbidden`, `maintenance_request_not_editable`, `work_order_not_assigned`, `not_comment_author`, `not_intervention_author` |
+| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `equipment_not_found`, `department_not_found`, `category_not_found`, `document_not_found`, `document_file_missing`, `maintenance_request_not_found`, `attachment_not_found`, `attachment_file_missing`, `work_order_not_found`, `assignment_not_found`, `task_not_found`, `comment_not_found`, `intervention_not_found`, `maintenance_plan_not_found`, `method_not_allowed` |
+| 400 | `http_error` (malformed multipart, too many parts), `invalid_content_length` |
+| 413 / 415 | `request_too_large`, `file_too_large` / `unsupported_file_type` |
+| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use`, `asset_code_taken`, `equipment_archived`, `equipment_not_archived`, `department_name_taken`, `department_archived`, `department_in_use`, `category_*` (same set), `invalid_status_transition`, `maintenance_request_closed`, `maintenance_request_under_review`, `request_not_approved`, `work_order_closed`, `work_order_not_in_progress`, `already_assigned`, `maintenance_plan_inactive`, `maintenance_plan_in_use`, `maintenance_plan_already_active` / `_inactive` |
+| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission`, `invalid_department`, `invalid_category`, `empty_file`, `file_extension_change`, `invalid_equipment`, `invalid_assignee`, `equipment_mismatch`, `timestamp_in_future`, `invalid_time_range`, `not_a_plan_occurrence`, `generation_horizon_exceeded` |
 | 429 | `too_many_attempts` (+ `Retry-After`) |
 | 500 | `internal_error` (details only in server logs) |
 
@@ -418,3 +432,75 @@ V1 settings are the company's `timezone` (IANA, validated by a database trigger)
   rate limiting of uploads and QR rendering, and the equipment cover image
   (`equipment.image_storage_key` is unused; use a `photo` document). Deployment: set
   `statement_timeout` / `idle_in_transaction_session_timeout` for the application role.
+
+---
+
+## 14. Maintenance: requests, work orders, preventive plans (Phase 2.4)
+
+No schema change: the tables, triggers, RLS policies and `app.create_work_order_from_plan`
+come from migrations 0004/0005/0009. The API adds the workflow rules on top.
+
+### Who can do what
+
+* **Requests.** `maintenance_request.create` submits (equipment must be active and in the
+  company; reviewers are notified). The requester may edit their request only while it is
+  `submitted`; reviewers (`maintenance_request.review`) while it is open. Workflow:
+  `submitted -> under_review -> approved -> converted`, `rejected` from any open status
+  (reason required). `rejected` and `converted` are final. Conversion needs
+  `maintenance_request.review` **and** `work_order.create`, and creates the work order and
+  converts the request in one transaction. Additional work orders can reference an
+  approved/converted request (same equipment enforced, `422 equipment_mismatch`).
+* **Work orders.** `work_order.create` creates; assigning technicians on creation or later
+  needs `work_order.assign`. Assignees must be **active** members holding
+  `work_order.execute` or `work_order.manage` (`422 invalid_assignee`; a member of another
+  company is never accepted). `work_order.manage` edits and may make any allowed status
+  change. `work_order.execute` users act **only on work orders assigned to them**, and only
+  start / hold / resume / complete (never cancel). The PostgreSQL policy
+  `work_orders_update_authorized` enforces the same rule for every UPDATE (tested by a
+  direct UPDATE as an unassigned technician: 0 rows). Because PostgreSQL also applies that
+  policy to `SELECT ... FOR UPDATE`, the service checks the assignment *before* locking, so
+  callers get `403 work_order_not_assigned` instead of a misleading 404.
+* **Lifecycle.** `pending/assigned -> in_progress <-> on_hold -> completed`, cancel from any
+  open status. `completed` requires a summary, `cancelled` a reason; both are final
+  (`409 work_order_closed` / `invalid_status_transition`). `pending <-> assigned` follows
+  the assignments. Every change is written by trigger to `work_order_status_history` with
+  the actor (from the verified context) and the note (`app.status_change_note`,
+  transaction-local, reset after each change).
+* **Checklist / comments / interventions.** Ticking checklist items and recording
+  interventions require the work order to be in progress or on hold, and manage or
+  assignment. Interventions also need `intervention.record`; recording one for someone
+  else needs `work_order.manage`. Times may not be in the future (5 min tolerance) and
+  must be ordered; costs are non-negative NUMERIC(12,2). Interventions are never deleted
+  (no grant) and are editable only by their author or a manager while the work order is
+  open. Comments: the work order's creator role (`work_order.create`), managers and
+  assigned technicians; only the author edits.
+* **Preventive plans.** `maintenance_plan.manage` creates / edits / (de)activates;
+  generating also needs `work_order.create`. A plan with generated work orders cannot be
+  deleted (history); deactivate it. Generation uses the idempotent database function
+  (UNIQUE(plan_id, plan_due_date)), copies the checklist as a snapshot and assigns the
+  plan's technician. Catch-up is bounded: only the latest missed occurrence of a plan is
+  generated, and at most 31 days ahead, so a dormant daily plan cannot flood the backlog.
+  `generate-due` is an API call for now; a scheduler is a deployment task.
+* **Equipment history** (`equipment.view` + `work_order.view`) is derived from work
+  orders, interventions and parts, and includes archived equipment.
+
+### Notifications
+
+In-app, through `app.create_notification` (recipient must belong to the company):
+request submitted -> reviewers; technician assigned -> that technician; work order
+completed -> its creator and the requester; preventive work order generated -> the plan's
+technician (`preventive_maintenance_due` / `_overdue`). The actor is never notified of
+their own action.
+
+### Attachments
+
+Request attachments use the same pipeline as equipment documents (`app/services/uploads.py`,
+`app/api/uploads.py`): token checked before the multipart body is read, upload body limit,
+allowlist + signature check, unlocked write then FOR SHARE re-check, file removed on
+rollback, deletion after commit, downloads as sandboxed attachments.
+
+### Not in this phase
+
+Spare parts on interventions (Phase 2.5; `parts_cost` is already reported from
+`intervention_parts`), equipment downtime events (feed the Phase 2.6 availability KPIs),
+a background scheduler for `generate-due`, and e-mail notifications.

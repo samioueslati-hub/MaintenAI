@@ -36,7 +36,7 @@ def test_validation_errors_are_listed(client):
 def test_openapi_documents_every_endpoint(api_app):
     spec = api_app.openapi()
     operations = [(path, method, op) for path, ops in spec["paths"].items() for method, op in ops.items()]
-    assert len(operations) == 51
+    assert len(operations) == 91
     for path, method, op in operations:
         assert op.get("summary"), f"{method} {path} lacks a summary"
         assert op.get("tags"), f"{method} {path} lacks tags"
