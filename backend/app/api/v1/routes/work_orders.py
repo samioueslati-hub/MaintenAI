@@ -11,6 +11,7 @@ from app.api.deps import ClientInet, TenantDb, require_permission
 from app.core.errors import error_responses
 from app.db.tenant import TenantContext
 from app.schemas.common import Page, PageParams, page_params
+from app.schemas.inventory import PartUseCreate, PartUseRead
 from app.schemas.maintenance import Priority
 from app.schemas.work_orders import (
     AssignmentCreate,
@@ -30,7 +31,7 @@ from app.schemas.work_orders import (
     WorkOrderUpdate,
     WorkType,
 )
-from app.services import intervention_service, work_order_service
+from app.services import intervention_service, inventory_service, work_order_service
 
 router = APIRouter(prefix="/companies/{company_id}/work-orders", tags=["work orders"])
 
@@ -209,3 +210,23 @@ def record_intervention(work_order_id: uuid.UUID, body: InterventionCreate, db: 
 def update_intervention(work_order_id: uuid.UUID, intervention_id: uuid.UUID, body: InterventionUpdate,
                         db: TenantDb, ctx: CanRecord, ip: ClientInet) -> InterventionRead:
     return intervention_service.update(db, ctx, work_order_id, intervention_id, body, ip)
+
+
+@router.get("/{work_order_id}/interventions/{intervention_id}/parts", response_model=list[PartUseRead],
+            summary="Parts used in an intervention", description="Requires `work_order.view`.",
+            responses=error_responses(401, 403, 404, 422))
+def list_parts_used(work_order_id: uuid.UUID, intervention_id: uuid.UUID, db: TenantDb,
+                    ctx: CanView) -> list[PartUseRead]:
+    return inventory_service.list_parts_used(db, work_order_id, intervention_id)
+
+
+@router.post("/{work_order_id}/interventions/{intervention_id}/parts", status_code=status.HTTP_201_CREATED,
+             response_model=PartUseRead, summary="Use a spare part",
+             description="Consumes stock (a `consumption` ledger entry linked to the work order, written by the "
+                         "database) at the part's current unit cost. The work order must be in progress or on "
+                         "hold. Corrections are made with returns, never by editing history. Requires "
+                         "`intervention.record` and " + _WORKER + " Audited.",
+             responses=error_responses(401, 403, 404, 409, 422))
+def use_part(work_order_id: uuid.UUID, intervention_id: uuid.UUID, body: PartUseCreate, db: TenantDb,
+             ctx: CanRecord, ip: ClientInet) -> PartUseRead:
+    return inventory_service.use_part(db, ctx, work_order_id, intervention_id, body, ip)

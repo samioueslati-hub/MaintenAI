@@ -52,6 +52,12 @@ All under `/api/v1`. Errors are `application/problem+json` (§9).
 | `GET` / `POST` / `PATCH .../work-orders/{id}/interventions[/{i}]` | view; record: `intervention.record` + manage or assigned | Interventions |
 | `GET` / `POST /companies/{company_id}/maintenance-plans`, `GET` / `PATCH` / `DELETE .../{id}`, `PUT .../{id}/tasks`, `POST .../{id}/activate\|deactivate` | `maintenance_plan.view` / `.manage` | Preventive plans |
 | `POST .../maintenance-plans/{id}/generate`, `POST .../maintenance-plans/generate-due` | `maintenance_plan.manage` + `work_order.create` | Generate preventive work orders |
+| `GET/POST/PATCH .../spare-parts[/{id}]`, `.../archive`, `.../restore` | `spare_part.view` / `spare_part.manage` | Spare parts register |
+| `GET/POST .../spare-parts/{id}/transactions` | `spare_part.view` / + `inventory.transact` | Stock ledger and manual movements |
+| `GET/POST .../work-orders/{wo}/interventions/{iid}/parts` | `work_order.view` / `intervention.record` (+ assigned) | Parts used on an intervention |
+| `GET/POST/PATCH .../equipment/{eid}/downtime[/{id}]` | `equipment.view` / + `work_order.manage` | Downtime events |
+| `GET .../dashboard` | `analytics.view` | KPIs |
+| `GET .../reports/*.csv` | `report.export` + `work_order.view` or `spare_part.view` | CSV exports |
 
 Interactive documentation: `/api/v1/docs` (disabled when `MAINTENAI_ENVIRONMENT=production`).
 
@@ -249,11 +255,11 @@ Response headers on every response: `X-Content-Type-Options: nosniff`,
 |---|---|
 | 401 | `not_authenticated`, `invalid_credentials`, `invalid_session` |
 | 403 | `csrf_rejected`, `company_access_denied`, `permission_denied`, `invalid_current_password`, `privilege_escalation`, `cannot_modify_self`, `system_role_readonly`, `forbidden`, `maintenance_request_not_editable`, `work_order_not_assigned`, `not_comment_author`, `not_intervention_author` |
-| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `equipment_not_found`, `department_not_found`, `category_not_found`, `document_not_found`, `document_file_missing`, `maintenance_request_not_found`, `attachment_not_found`, `attachment_file_missing`, `work_order_not_found`, `assignment_not_found`, `task_not_found`, `comment_not_found`, `intervention_not_found`, `maintenance_plan_not_found`, `method_not_allowed` |
+| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `equipment_not_found`, `department_not_found`, `category_not_found`, `document_not_found`, `document_file_missing`, `maintenance_request_not_found`, `attachment_not_found`, `attachment_file_missing`, `work_order_not_found`, `assignment_not_found`, `task_not_found`, `comment_not_found`, `intervention_not_found`, `maintenance_plan_not_found`, `spare_part_not_found`, `downtime_not_found`, `method_not_allowed` |
 | 400 | `http_error` (malformed multipart, too many parts), `invalid_content_length` |
 | 413 / 415 | `request_too_large`, `file_too_large` / `unsupported_file_type` |
-| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use`, `asset_code_taken`, `equipment_archived`, `equipment_not_archived`, `department_name_taken`, `department_archived`, `department_in_use`, `category_*` (same set), `invalid_status_transition`, `maintenance_request_closed`, `maintenance_request_under_review`, `request_not_approved`, `work_order_closed`, `work_order_not_in_progress`, `already_assigned`, `maintenance_plan_inactive`, `maintenance_plan_in_use`, `maintenance_plan_already_active` / `_inactive` |
-| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission`, `invalid_department`, `invalid_category`, `empty_file`, `file_extension_change`, `invalid_equipment`, `invalid_assignee`, `equipment_mismatch`, `timestamp_in_future`, `invalid_time_range`, `not_a_plan_occurrence`, `generation_horizon_exceeded` |
+| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use`, `asset_code_taken`, `equipment_archived`, `equipment_not_archived`, `department_name_taken`, `department_archived`, `department_in_use`, `category_*` (same set), `invalid_status_transition`, `maintenance_request_closed`, `maintenance_request_under_review`, `request_not_approved`, `work_order_closed`, `work_order_not_in_progress`, `already_assigned`, `maintenance_plan_inactive`, `maintenance_plan_in_use`, `maintenance_plan_already_active` / `_inactive`, `part_number_taken`, `spare_part_archived`, `spare_part_not_archived`, `insufficient_stock`, `negative_stock_present`, `opening_balance_exists`, `downtime_overlap` |
+| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission`, `invalid_department`, `invalid_category`, `empty_file`, `file_extension_change`, `invalid_equipment`, `invalid_assignee`, `equipment_mismatch`, `timestamp_in_future`, `invalid_time_range`, `not_a_plan_occurrence`, `generation_horizon_exceeded`, `invalid_period`, `export_too_large`, `invalid_downtime`, `invalid_work_order` |
 | 429 | `too_many_attempts` (+ `Retry-After`) |
 | 500 | `internal_error` (details only in server logs) |
 
@@ -501,6 +507,107 @@ rollback, deletion after commit, downloads as sandboxed attachments.
 
 ### Not in this phase
 
-Spare parts on interventions (Phase 2.5; `parts_cost` is already reported from
-`intervention_parts`), equipment downtime events (feed the Phase 2.6 availability KPIs),
+Equipment downtime events (feed the Phase 2.6 availability KPIs),
 a background scheduler for `generate-due`, and e-mail notifications.
+
+## 15. Inventory: spare parts and stock ledger (Phase 2.5)
+
+Endpoints: `/companies/{cid}/spare-parts` (list, create, get, patch, archive, restore,
+`GET`/`POST /{id}/transactions`) and
+`/work-orders/{wo}/interventions/{iid}/parts` (`GET`/`POST`).
+
+### Stock integrity
+
+- `quantity_on_hand` is never written by the API. Every change is an append-only row in
+  `inventory_transactions`; the `trg_inventory_transaction_apply` trigger applies it and
+  records `balance_after`. The app role has no UPDATE right on the column.
+- Movements lock the part row (`SELECT ... FOR UPDATE`) before the stock check, so two
+  concurrent withdrawals cannot both pass (covered by a threaded test). The
+  `ck_spare_parts_stock_not_negative` CHECK is the last line of defence and also maps to
+  `409 insufficient_stock`.
+- Negative stock is allowed only on parts flagged `allow_negative_stock`, which needs
+  `company.manage` (administrators). It cannot be switched off while stock is negative
+  (`409 negative_stock_present`).
+- Manual types: `opening_balance` (only when the part has no movement yet), `receipt`
+  (optional `unit_cost`, `update_unit_cost`), `return` (optional `work_order_id`, which must
+  belong to the tenant) and signed `adjustment` (a note is mandatory). `consumption` is only
+  created by using a part on an intervention.
+- Parts with history are archived, never deleted; archived parts accept no movement or use.
+
+### Who can do what
+
+| Action | Permission |
+|---|---|
+| List / read parts and ledger | `spare_part.view` |
+| Create, edit, archive, restore | `spare_part.manage` (+ `inventory.transact` for `opening_quantity`) |
+| Record a movement | `spare_part.view` + `inventory.transact` |
+| Use parts on an intervention | `intervention.record`, and the technician must be assigned (managers: `work_order.manage`); work order `in_progress` / `on_hold` |
+
+Parts used snapshot the unit cost (`unit_cost_snapshot`) through a trigger, which also
+writes the consumption ledger row. Later price changes do not alter recorded costs.
+`parts_cost` appears on interventions and in the equipment history totals.
+
+### Low-stock alerts
+
+When a movement takes an active part from above its `minimum_stock` to at or below it,
+holders of `spare_part.manage` receive a `low_stock` notification. `?low_stock=true` lists
+parts currently at or below their minimum.
+
+All writes are audited (`spare_part.*`, `inventory.<type>`, `intervention.part_used`).
+
+## 16. Reporting: dashboard, downtime, CSV exports (Phase 2.6)
+
+Endpoints: `GET /companies/{cid}/dashboard`, `GET /companies/{cid}/reports/{work-orders,
+interventions, spare-parts, inventory-transactions}.csv`, and
+`/companies/{cid}/equipment/{eid}/downtime` (`GET`, `POST`, `PATCH /{id}`).
+
+### Tenant scoping
+
+All figures are plain SQL aggregates run in the tenant session, so RLS restricts every
+table to the current company; no query takes a company id from the request. The company
+id in the URL is checked against the caller's membership first, as everywhere else.
+
+### Periods
+
+`from` / `to` are calendar dates in the company time zone (`from` 00:00 to the day after
+`to` 00:00). Default: the 30 days ending today. More than 366 days, or `from` after `to`,
+is `422 invalid_period`.
+
+### Dashboard (`analytics.view`)
+
+Snapshot figures (now): open work orders by status, overdue work orders, requests
+awaiting review, plans overdue / due in 7 days, low-stock parts, stock value, technician
+open workload. Flow figures (period): work orders created / completed / cancelled,
+preventive compliance (preventive work orders due in the period up to now, cancelled
+excluded, completed by their due time), MTTR (corrective, `started_at` -> `completed_at`),
+mean response time (`created_at` -> `started_at`), downtime clipped to the period,
+availability (`1 - downtime / (active equipment x elapsed hours)`), MTBF
+(`(equipment hours - unplanned downtime) / corrective work orders`), intervention costs
+(labour, other, parts at their snapshot cost), top 5 equipment by corrective work orders.
+
+### Downtime events
+
+Record / edit: `equipment.view` + `work_order.manage`; list: `equipment.view`. Intervals
+of one equipment item cannot overlap (exclusion constraint -> `409 downtime_overlap`), so
+availability never double counts. No future times, `ended_at` after `started_at`, and a
+linked work order must be on the same equipment. No DELETE (no grant): events are
+corrected by editing. Audited (`downtime.recorded`, `downtime.updated`).
+
+### CSV exports (`report.export` + the data's view permission)
+
+Work orders and interventions also need `work_order.view`; spare parts and the stock
+ledger need `spare_part.view` (so a role given `report.export` alone exports nothing).
+
+* Formula injection: text cells starting with `=`, `+`, `-`, `@`, TAB or CR are prefixed
+  with `'`; numeric cells stay numeric.
+* UTF-8 with BOM, CRLF, `Content-Disposition: attachment`, `Cache-Control: no-store`.
+  Times are in the company time zone.
+* At most 50,000 rows (`422 export_too_large`: choose a shorter period). Built in memory
+  inside the request transaction, so the export is a consistent snapshot.
+* Every export is audited (`report.exported` with the report, period and row count).
+
+### Not in this phase
+
+Department / equipment filters on the dashboard, scheduled or e-mailed reports, and
+PDF exports.
+

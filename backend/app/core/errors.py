@@ -128,6 +128,12 @@ _NAMED_CONSTRAINTS: dict[str, tuple[int, str, str]] = {
                                             "An active category with this name already exists."),
     "uq_equipment_company_id_asset_code_lower": (409, "asset_code_taken",
                                                  "Another equipment item already uses this asset code."),
+    "uq_spare_parts_company_id_part_number_lower": (409, "part_number_taken",
+                                                    "Another spare part already uses this part number."),
+    "ck_spare_parts_stock_not_negative": (409, "insufficient_stock",
+                                          "Not enough stock for this movement."),
+    "ex_equipment_downtime_events_no_overlap": (409, "downtime_overlap",
+                                                "This downtime overlaps another event of the same equipment."),
 }
 
 

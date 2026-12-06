@@ -3,8 +3,9 @@
 Multi-tenant CMMS for manufacturing SMEs. **Current state: backend API** (FastAPI on
 PostgreSQL with row-level security): authentication, company management, equipment
 register with QR codes and documents, and maintenance (requests, work orders,
-assignments, interventions, preventive plans, equipment history). No frontend, IoT
-ingestion or AI features yet.
+assignments, interventions, preventive plans, equipment history), inventory (spare
+parts, stock ledger, parts used, low-stock alerts) and reporting (dashboard KPIs,
+downtime events, CSV exports). No frontend, IoT ingestion or AI features yet.
 
 Full schema reference: [docs/database.md](docs/database.md). API security and
 authorization rules: [docs/api-security.md](docs/api-security.md).

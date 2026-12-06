@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.routes import (
     auth,
     companies,
+    downtime,
     equipment,
     groups,
     invitations,
@@ -10,7 +11,9 @@ from app.api.v1.routes import (
     maintenance_requests,
     me,
     members,
+    reports,
     roles,
+    spare_parts,
     work_orders,
 )
 
@@ -29,3 +32,6 @@ api_router.include_router(equipment.router)
 api_router.include_router(maintenance_requests.router)
 api_router.include_router(work_orders.router)
 api_router.include_router(maintenance_plans.router)
+api_router.include_router(spare_parts.router)
+api_router.include_router(downtime.router)
+api_router.include_router(reports.router)
