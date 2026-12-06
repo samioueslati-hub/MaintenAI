@@ -1,0 +1,28 @@
+name: maintenai
+
+services:
+  db:
+    # Pinned by tag AND digest so every environment runs the exact same server build.
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      # Consumed by docker/postgres/initdb/01-roles.sh (first start only).
+      MAINTENAI_DB_NAME: ${MAINTENAI_DB_NAME:-maintenai}
+      MAINTENAI_OWNER_PASSWORD: ${MAINTENAI_OWNER_PASSWORD:?set MAINTENAI_OWNER_PASSWORD in .env}
+      MAINTENAI_APP_PASSWORD: ${MAINTENAI_APP_PASSWORD:?set MAINTENAI_APP_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - maintenai_pgdata:/var/lib/postgresql
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  maintenai_pgdata:
