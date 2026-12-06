@@ -36,3 +36,11 @@ def memberships_of(db: Session, user_id: uuid.UUID) -> list[tuple[CompanyMembers
 
 def role(db: Session, role_id: uuid.UUID) -> Role | None:
     return db.get(Role, role_id)
+
+
+def update_profile(db: Session, company: Company, values: dict) -> Company:
+    for name, value in values.items():
+        setattr(company, name, value)
+    db.flush()
+    db.refresh(company)
+    return company

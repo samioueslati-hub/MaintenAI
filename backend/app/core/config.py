@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     api_prefix: str = "/api/v1"
 
+    # ------------------------------------------------------------------ company management
+    # Public URL of the web app, used to build invitation links (no trailing slash).
+    # Empty: invitation responses carry only the raw token.
+    frontend_url: str | None = None
+    invitation_ttl_days: int = Field(default=7, ge=1, le=30)
+
     # ------------------------------------------------------------------ rate limiting
     login_account_max_failures: int = Field(default=5, ge=1)
     login_ip_max_failures: int = Field(default=30, ge=1)
@@ -100,6 +106,15 @@ class Settings(BaseSettings):
                 raise ValueError(f"invalid CORS origin {origin!r} (scheme://host[:port], no path)")
         return value
 
+    @field_validator("frontend_url")
+    @classmethod
+    def _frontend_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if not value.startswith(("http://", "https://")) or value.endswith("/"):
+            raise ValueError("frontend_url must be scheme://host[:port][/path] without a trailing slash")
+        return value
+
     @field_validator("trusted_proxies")
     @classmethod
     def _valid_networks(cls, value: list[str]) -> list[str]:
@@ -125,6 +140,8 @@ class Settings(BaseSettings):
                 raise ValueError("jwt_secret and hmac_secret must differ")
             if not self.cookie_secure:
                 raise ValueError("cookie_secure must be true in production (HTTPS only)")
+            if self.frontend_url and not self.frontend_url.startswith("https://"):
+                raise ValueError("production frontend_url must use https://")
             if any(not origin.startswith("https://") for origin in self.cors_origins):
                 raise ValueError("production CORS origins must use https://")
         return self

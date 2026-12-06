@@ -115,6 +115,16 @@ _DB_ERRORS: list[tuple[type[pg.Error], int, str, str]] = [
 ]
 
 
+# Constraints whose violation is a meaningful business rule, reported specifically.
+_NAMED_CONSTRAINTS: dict[str, tuple[int, str, str]] = {
+    "company_requires_admin": (409, "last_admin",
+                               "The company must keep at least one active Company Administrator."),
+    "uq_roles_company_id_name_lower": (409, "role_name_taken", "A role with this name already exists."),
+    "uq_company_invitations_pending_email": (409, "invitation_pending",
+                                             "A pending invitation for this e-mail already exists."),
+}
+
+
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
@@ -149,6 +159,10 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(DBAPIError)
     async def _database(request: Request, exc: DBAPIError) -> JSONResponse:
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if constraint in _NAMED_CONSTRAINTS:
+            status, code, detail = _NAMED_CONSTRAINTS[constraint]
+            return problem(status, code, detail)
         for error_type, status, code, detail in _DB_ERRORS:
             if isinstance(exc.orig, error_type):
                 if status == 403:

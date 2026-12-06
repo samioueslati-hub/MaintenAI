@@ -1,4 +1,4 @@
-# MaintenAI – API Security (Phase 2.1: authentication & authorization)
+# MaintenAI – API Security (Phases 2.1–2.2: authentication, authorization, company management)
 
 FastAPI · PyJWT (HS256) · Argon2id · PostgreSQL RLS
 
@@ -24,6 +24,15 @@ All under `/api/v1`. Errors are `application/problem+json` (§9).
 | `GET /me/companies` | bearer | Company picker (memberships, incl. disabled) |
 | `POST /companies` | bearer | Create a company; caller becomes Company Administrator |
 | `GET /companies/{company_id}/context` | bearer + verified membership | Role and permission codes in that company |
+| `GET` / `PATCH /companies/{company_id}` | `company.view` / `company.manage` | Profile and settings (§12) |
+| `GET /companies/{company_id}/members[/{membership_id}]` | `user.view` | Members with roles; paginated, filter by status/role, search |
+| `PATCH /companies/{company_id}/members/{membership_id}` | `user.manage` | Assign role, disable / re-enable |
+| `GET` / `POST /companies/{company_id}/invitations` | `user.manage` | List / create invitations |
+| `POST /companies/{company_id}/invitations/{id}/revoke` | `user.manage` | Revoke a pending invitation |
+| `POST /invitations/accept` | bearer | Join a company with an invitation token |
+| `GET /companies/{company_id}/roles[/{role_id}]` | `user.view` | Roles with permissions and member counts |
+| `POST` / `PATCH` / `DELETE /companies/{company_id}/roles[/{role_id}]` | `role.manage` | Custom roles |
+| `GET /permissions` | bearer | Permission catalogue |
 
 Interactive documentation: `/api/v1/docs` (disabled when `MAINTENAI_ENVIRONMENT=production`).
 
@@ -220,10 +229,10 @@ Response headers on every response: `X-Content-Type-Options: nosniff`,
 | Status | `code` values |
 |---|---|
 | 401 | `not_authenticated`, `invalid_credentials`, `invalid_session` |
-| 403 | `csrf_rejected`, `company_access_denied`, `permission_denied`, `invalid_current_password`, `forbidden` |
-| 404 / 405 | `not_found`, `method_not_allowed` |
-| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error` |
-| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value` |
+| 403 | `csrf_rejected`, `company_access_denied`, `permission_denied`, `invalid_current_password`, `privilege_escalation`, `cannot_modify_self`, `system_role_readonly`, `forbidden` |
+| 404 / 405 | `not_found`, `member_not_found`, `role_not_found`, `invitation_not_found`, `invitation_invalid`, `method_not_allowed` |
+| 409 | `email_unavailable`, `refresh_conflict`, `already_exists`, `conflict`, `reference_error`, `last_admin`, `already_member`, `member_disabled`, `invitation_pending`, `invitation_not_pending`, `role_name_taken`, `role_in_use` |
+| 422 | `validation_error` (with `errors[]`), `password_unchanged`, `constraint_violation`, `invalid_value`, `unknown_role`, `unknown_permission` |
 | 429 | `too_many_attempts` (+ `Retry-After`) |
 | 500 | `internal_error` (details only in server logs) |
 
@@ -262,4 +271,64 @@ Response headers on every response: `X-Content-Type-Options: nosniff`,
   per-request session check, so any new endpoint **must** use `get_user_db`,
   `get_tenant_db` or an explicit `auth_session_is_active` check — `get_principal` alone
   only verifies the signature.
-* Member management, invitations over HTTP and role editing are Phase 2.2.
+* Invitation e-mails are not sent yet (logging mailer); the inviter shares the link.
+* A role referenced by any invitation (even accepted or revoked) cannot be deleted, because
+  invitation history is kept and the application cannot delete invitations.
+* The audit log has no read endpoint yet (`audit.view` exists; reporting is Phase 2.6).
+
+---
+
+## 12. Company management (Phase 2.2)
+
+### Rules enforced by the services
+
+| Rule | Where | Error |
+|---|---|---|
+| Company-scoped id in the path is verified on every request | `get_tenant_db` → `tenant_session` | 403 `company_access_denied` |
+| Permission per endpoint (see §1) | `require_permission(...)` + RLS policies | 403 `permission_denied` |
+| **No privilege escalation**: you can only assign, invite to, create, edit or delete roles whose permissions are a subset of yours, and only act on members whose role is a subset of yours | `services/authorization.py` | 403 `privilege_escalation` |
+| You cannot change your own role or status | service | 403 `cannot_modify_self` |
+| System roles are read-only | service + RLS (`NOT is_system`) | 403 `system_role_readonly` |
+| At least one active Company Administrator | DB trigger (migration 0011) | 409 `last_admin` |
+| IDs from another company behave as non-existent | RLS | 404 / 422 `unknown_role` |
+
+Because user.manage and role.manage cannot be used to climb, they can safely be delegated
+through custom roles (e.g. an HR role that manages technicians but not administrators).
+
+Membership and role changes take effect on the member's **next request**: the tenant
+context (role, permissions, membership status) is re-resolved from the database every
+time, so no token or session needs to be revoked.
+
+### Invitations
+
+1. `POST /invitations` generates a 256-bit token (`secrets.token_urlsafe(32)`); only its
+   SHA-256 is stored. The response carries `token` and, when `MAINTENAI_FRONTEND_URL` is
+   set, `accept_url = <frontend>/invitations/accept#token=<token>`. The token sits in the
+   URL **fragment**, so browsers never send it to servers or in `Referer` headers.
+   It is shown **once**; it cannot be retrieved later (revoke and re-invite instead).
+2. The mailer (`app/core/mailer.py`, overridable `get_mailer`) is called from a background
+   task, i.e. only after the invitation has committed. The default `LoggingMailer` logs
+   neither the token nor the address.
+3. `POST /invitations/accept` (signed-in invitee) hashes the token and calls
+   `app.accept_company_invitation`, which requires a pending, unexpired invitation
+   addressed to the caller's e-mail in an active company. All failures return the same
+   `404 invitation_invalid`.
+4. Cannot invite an active member (`already_member`) or a disabled one
+   (`member_disabled` — re-enable instead). One pending invitation per e-mail
+   (`invitation_pending`); an *expired* pending one is revoked automatically.
+5. Lifetime: `MAINTENAI_INVITATION_TTL_DAYS` (default 7), or `expires_in_days` (1–30).
+
+### Audit
+
+Every change writes an `audit_logs` row through `app.record_audit_event` (actor and
+company from the verified context, client IP from §6): `company.updated`,
+`member.updated`, `invitation.created`, `invitation.revoked`, `role.created`,
+`role.updated`, `role.deleted`, with `{"field": {"from", "to"}}` changes. No-op updates
+are not audited. Acceptance is recorded on the invitation itself (`accepted_at`,
+`accepted_membership_id`) because the invitee has no membership until it succeeds.
+
+### Company settings
+
+V1 settings are the company's `timezone` (IANA, validated by a database trigger),
+`default_language` (fr/en/ar) and `country`. `slug` (used in URLs) and `status`
+(platform-admin) are not editable.

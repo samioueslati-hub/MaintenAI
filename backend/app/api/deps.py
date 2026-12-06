@@ -117,6 +117,17 @@ def get_tenant_context(db: TenantDb) -> TenantContext:
 TenantContextDep = Annotated[TenantContext, Depends(get_tenant_context)]
 
 
+def get_client_inet(request: Request) -> str | None:
+    """Client IP for audit records (None when unknown)."""
+    from app.core.client_ip import client_ip
+
+    ip = client_ip(request)
+    return None if ip == "0.0.0.0" else ip
+
+
+ClientInet = Annotated[str | None, Depends(get_client_inet)]
+
+
 def require_permission(*codes: str) -> Callable[[TenantContext], TenantContext]:
     """``Depends(require_permission("work_order.create"))`` -> 403 permission_denied."""
 

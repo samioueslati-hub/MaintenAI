@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
 from app.db.tenant import TenantContext
-from app.repositories import companies
+from app.repositories import audit, companies
 from app.schemas.company import (
     CompanyContextRead,
     CompanyCreate,
     CompanyRead,
+    CompanyUpdate,
     MembershipRead,
     RoleSummary,
 )
@@ -55,3 +56,25 @@ def company_context(db: Session, ctx: TenantContext) -> CompanyContextRead:
                          template_key=role.template_key),
         permissions=sorted(ctx.permissions),
     )
+
+
+def get_profile(db: Session, ctx: TenantContext) -> CompanyRead:
+    company = companies.get(db, ctx.company_id)
+    if company is None:  # pragma: no cover - guaranteed by tenant_session
+        raise NotFound()
+    return CompanyRead.model_validate(company)
+
+
+def update_profile(db: Session, ctx: TenantContext, data: CompanyUpdate, ip: str | None) -> CompanyRead:
+    """Profile and settings (name, country, timezone, default language). An unknown time
+    zone is rejected by the database trigger (422 invalid_value)."""
+    company = companies.get(db, ctx.company_id)
+    if company is None:  # pragma: no cover
+        raise NotFound()
+    values = {k: v for k, v in data.model_dump(exclude_unset=True).items() if getattr(company, k) != v}
+    if values:
+        changes = {k: {"from": getattr(company, k), "to": v} for k, v in values.items()}
+        companies.update_profile(db, company, values)
+        audit.record(db, action="company.updated", entity_type="company", entity_id=company.id,
+                     changes=changes, ip_address=ip)
+    return CompanyRead.model_validate(company)

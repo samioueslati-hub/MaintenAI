@@ -125,3 +125,61 @@ def signed_up(client: TestClient, label: str = "user") -> Account:
 @pytest.fixture
 def account(client) -> Account:
     return signed_up(client)
+
+
+# ------------------------------------------------------------------------ companies (Phase 2.2)
+
+
+@dataclass
+class Org:
+    """A company built entirely through the API (create -> invite -> accept). TEST DATA."""
+
+    company_id: str
+    roles: dict[str, str]  # template_key -> role id
+    admin: Account
+    manager: Account
+    technician: Account
+    viewer: Account
+    make_client: Callable[..., TestClient]
+
+    def url(self, path: str = "") -> str:
+        return f"{API}/companies/{self.company_id}{path}"
+
+    def join(self, role_id: str, label: str = "member") -> Account:
+        """Sign up a new user and bring them in with ``role_id`` through an invitation."""
+        account = signed_up(self.make_client(), label)
+        response = self.admin.client.post(self.url("/invitations"), headers=self.admin.headers,
+                                          json={"email": account.email, "role_id": role_id})
+        assert response.status_code == 201, response.text
+        accepted = account.client.post(f"{API}/invitations/accept", headers=account.headers,
+                                       json={"token": response.json()["token"]})
+        assert accepted.status_code == 200, accepted.text
+        account.membership_id = accepted.json()["membership_id"]
+        return account
+
+
+def build_org(make_client) -> Org:
+    admin = signed_up(make_client(), "admin")
+    created = admin.client.post(f"{API}/companies", headers=admin.headers,
+                                json={"name": "Usine Test", "slug": f"org-{uuid.uuid4().hex[:12]}"})
+    assert created.status_code == 201, created.text
+    company_id = created.json()["id"]
+    context = admin.client.get(f"{API}/companies/{company_id}/context", headers=admin.headers).json()
+    admin.membership_id = context["membership_id"]
+    listed = admin.client.get(f"{API}/companies/{company_id}/roles", headers=admin.headers).json()
+    roles = {r["template_key"]: r["id"] for r in listed if r["template_key"]}
+    org = Org(company_id, roles, admin, None, None, None, make_client)  # type: ignore[arg-type]
+    org.manager = org.join(roles["maintenance_manager"], "manager")
+    org.technician = org.join(roles["technician"], "technician")
+    org.viewer = org.join(roles["viewer"], "viewer")
+    return org
+
+
+@pytest.fixture
+def org(make_client) -> Org:
+    return build_org(make_client)
+
+
+@pytest.fixture
+def other_org(make_client) -> Org:
+    return build_org(make_client)

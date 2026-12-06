@@ -42,7 +42,7 @@ def test_migration_chain_is_linear():
     script = ScriptDirectory.from_config(alembic_config(OWNER_URL))
     revisions = list(script.walk_revisions())
     assert len(script.get_heads()) == 1
-    assert [r.revision for r in reversed(revisions)] == [f"{n:04d}" for n in range(1, 11)]
+    assert [r.revision for r in reversed(revisions)] == [f"{n:04d}" for n in range(1, 12)]
 
 
 def _drop(name: str) -> None:

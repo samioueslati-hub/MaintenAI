@@ -6,7 +6,8 @@ This document is the maintenance guide for the schema: what each table is for, h
 tenants are isolated, and every trigger, function, policy, grant and important
 constraint. **Read "Adding a table" before writing a migration.**
 
-Authentication storage (migration 0010) is described in §10; the HTTP side of
+Authentication storage (migration 0010) is described in §10, company management guards
+(migration 0011) in §11; the HTTP side of
 authentication is in [api-security.md](api-security.md).
 
 ---
@@ -204,7 +205,7 @@ without a policy (including the owner) sees nothing.
 
 | Table | Policy | Command | Rule |
 |---|---|---|---|
-| 25 standard tenant tables¹ | `tenant_isolation` | ALL | USING / WITH CHECK `VERIFIED` |
+| 24 standard tenant tables¹ | `tenant_isolation` | ALL | USING / WITH CHECK `VERIFIED` |
 | `users` | `users_select` | SELECT | self, or member of the verified company |
 | | `users_update_self` | UPDATE | `id = current_user_id()` |
 | `companies` | `companies_select` | SELECT | verified tenant, or any company the user has a membership in (company picker) |
@@ -219,8 +220,10 @@ without a policy (including the owner) sees nothing.
 | `work_orders` | `work_orders_update_authorized` | UPDATE, **RESTRICTIVE** | `work_order.manage`, or `work_order.execute` AND assigned to the work order |
 | `notifications` | `notifications_recipient` / `notifications_mark_read` | SELECT / UPDATE | `VERIFIED` AND `membership_id = current_membership_id()` |
 | `audit_logs` | `audit_logs_select` | SELECT | `VERIFIED` AND `audit.view` |
+| `company_invitations` (0011) | `invitations_select` / `invitations_update` | SELECT / UPDATE | `VERIFIED` AND `user.manage` |
+| | `invitations_insert` | INSERT | `VERIFIED` AND `user.manage` AND `invited_by_membership_id = current_membership_id()` |
 
-¹ `company_invitations, company_counters, departments, equipment_categories, equipment,
+¹ `company_counters, departments, equipment_categories, equipment,
 equipment_documents, maintenance_requests, maintenance_request_status_history,
 maintenance_request_attachments, maintenance_plans, maintenance_plan_tasks, work_orders,
 work_order_status_history, work_order_assignments, work_order_tasks, work_order_comments,
@@ -294,6 +297,7 @@ object, which neutralises search_path hijacking. SECURITY DEFINER functions are 
 | `trg_work_orders_status_history` | work_orders | AFTER INSERT / UPDATE OF status | `app.trg_work_order_status_history()` (DEFINER) | same |
 | `trg_inventory_transactions_apply` | inventory_transactions | BEFORE INSERT | `app.trg_inventory_transaction_apply()` (DEFINER) | re-checks tenant; atomically applies `quantity_change` to `spare_parts` (row lock) and sets `balance_after`; CHECK rejects overdraw |
 | `trg_intervention_parts_snapshot_cost` | intervention_parts | BEFORE INSERT | invoker | fills `unit_cost_snapshot` from the part's current cost |
+| `trg_company_memberships_requires_admin` (0011) | company_memberships | AFTER UPDATE OF role_id, status | `app.trg_company_requires_admin()` (DEFINER) | rejects a change that leaves the company without an active `company_admin` member (§11) |
 | `trg_intervention_parts_consume` | intervention_parts | AFTER INSERT | invoker | inserts the `consumption` ledger row (→ stock trigger) |
 
 Status-change notes: run `SELECT set_config('app.status_change_note', '<text>', true)` in
@@ -402,3 +406,35 @@ company.
 Maintenance note: nothing deletes expired/revoked sessions and used refresh tokens yet.
 A periodic job (`DELETE … WHERE expires_at < now() - interval '30 days'`, run as the owner
 or through a new definer function) should be added before production volumes grow.
+
+---
+
+## 11. Company management guards (migration 0011)
+
+No table, column or grant changes. Downgrade restores the 0010 state exactly.
+
+**Invitations are permission-gated.** Until 0010, `company_invitations` used the generic
+`tenant_isolation` policy, so any member could read token hashes and create or revoke
+invitations with direct SQL. 0011 replaces it with:
+
+* `invitations_select`, `invitations_update`: verified tenant AND `user.manage`;
+* `invitations_insert`: the same, AND `invited_by_membership_id` must be the caller's own
+  membership (the inviter cannot be forged).
+
+Acceptance is unaffected: `app.accept_company_invitation` is SECURITY DEFINER.
+
+**A company always keeps an administrator.** `trg_company_memberships_requires_admin`
+(AFTER UPDATE OF `role_id`, `status`, per row) calls `app.trg_company_requires_admin()`
+(DEFINER, owner `maintenai_security`). When the old row was an active member holding the
+system `company_admin` role, it takes a per-company transaction advisory lock
+(`pg_advisory_xact_lock(hashtextextended('company_admins:<company>', 0))`) and then checks,
+with a fresh snapshot, that at least one active `company_admin` member remains. Otherwise:
+SQLSTATE `23514`, constraint name `company_requires_admin` (API: `409 last_admin`).
+
+The lock makes concurrent changes safe: two administrators demoting each other at the
+same moment are serialised, and the second transaction sees the first one's commit and
+fails. Only the system `company_admin` role counts — a custom role with every permission
+does not.
+
+Not covered (no path in the application today): deactivating the user account
+(`users.is_active`) of the last administrator, which is a future platform-admin action.

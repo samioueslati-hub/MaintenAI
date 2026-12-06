@@ -49,7 +49,8 @@ backend/
   app/db/session.py              engine, session, transaction-local tenant context, pool guard
   app/db/tenant.py               tenant_session / user_session / anonymous_session
   app/db/seed.py, seed_data.py   permission catalogue and system role templates
-  app/core/                      errors (problem+json), security (Argon2, JWT, HMAC), client IP
+  app/core/                      errors (problem+json), security (Argon2, JWT, HMAC), client IP,
+                                 mailer interface
   app/models/                    identity, equipment, maintenance, work_orders, inventory,
                                  notifications (+audit), iot, auth (sessions, throttle)
   app/schemas/                   Pydantic request/response models
@@ -58,7 +59,7 @@ backend/
   app/api/                       dependencies (identity, scoped DB sessions, permissions, CSRF),
                                  cookies, v1 routes
   app/main.py                    ASGI app factory (CORS, security headers, error handlers)
-  alembic/versions/0001..0010    migrations (see below)
+  alembic/versions/0001..0011    migrations (see below)
   tests/                         database test suite; tests/api/ HTTP test suite
   scripts/autogen_groups.py      helper used once to generate 0002-0008 per table group
 ```
@@ -77,6 +78,7 @@ backend/
 | 0008 | IoT devices, sensors, measurements, anomaly alerts |
 | 0009 | RLS enable/force + policies, grants, `updated_at` triggers |
 | 0010 | login sessions, rotating refresh tokens, login throttling (additive; RLS forced, definer functions only) |
+| 0011 | invitation policies gated on `user.manage`; trigger keeping one active Company Administrator |
 
 Migrations must run as `maintenai_owner` (`MAINTENAI_MIGRATION_DATABASE_URL`); `env.py`
 refuses to run as the application role. Downgrade to `base` is supported and tested.

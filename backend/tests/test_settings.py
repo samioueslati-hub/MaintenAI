@@ -24,6 +24,8 @@ def make(**overrides) -> Settings:
         {"cors_origins": "https://app.example.com/"},
         {"jwt_secret": "CHANGE_ME"},
         {"trusted_proxies": "not-a-network"},
+        {"frontend_url": "app.example.com"},
+        {"frontend_url": "https://app.example.com/"},
         {"refresh_idle_ttl_seconds": 10 * 86400, "refresh_absolute_ttl_seconds": 5 * 86400},
     ],
 )
@@ -40,6 +42,7 @@ def test_invalid_settings_rejected(overrides):
         {"jwt_secret": STRONG_A, "hmac_secret": STRONG_A},
         {"jwt_secret": STRONG_A, "hmac_secret": STRONG_B, "cookie_secure": False},
         {"jwt_secret": STRONG_A, "hmac_secret": STRONG_B, "cors_origins": "http://app.example.com"},
+        {"jwt_secret": STRONG_A, "hmac_secret": STRONG_B, "frontend_url": "http://app.example.com"},
     ],
 )
 def test_production_guards(overrides):

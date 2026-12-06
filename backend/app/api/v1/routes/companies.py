@@ -1,12 +1,15 @@
-"""Company creation and the verified per-company context."""
+"""Company creation, profile/settings and the verified per-company context."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
+from typing import Annotated
 
-from app.api.deps import TenantContextDep, TenantDb, UserDb
+from fastapi import APIRouter, Depends, status
+
+from app.api.deps import ClientInet, TenantContextDep, TenantDb, UserDb, require_permission
 from app.core.errors import error_responses
-from app.schemas.company import CompanyContextRead, CompanyCreate, CompanyRead
+from app.db.tenant import TenantContext
+from app.schemas.company import CompanyContextRead, CompanyCreate, CompanyRead, CompanyUpdate
 from app.services import company_service
 
 router = APIRouter(prefix="/companies", tags=["companies"])
@@ -37,3 +40,30 @@ def create_company(body: CompanyCreate, db: UserDb) -> CompanyRead:
 )
 def company_context(db: TenantDb, ctx: TenantContextDep) -> CompanyContextRead:
     return company_service.company_context(db, ctx)
+
+
+@router.get(
+    "/{company_id}",
+    response_model=CompanyRead,
+    summary="Company profile",
+    description="Profile and settings. Requires `company.view`.",
+    responses=error_responses(401, 403, 422),
+)
+def get_company(db: TenantDb,
+                ctx: Annotated[TenantContext, Depends(require_permission("company.view"))]) -> CompanyRead:
+    return company_service.get_profile(db, ctx)
+
+
+@router.patch(
+    "/{company_id}",
+    response_model=CompanyRead,
+    summary="Update company profile and settings",
+    description=(
+        "Name, country, time zone (IANA) and default language. Slug and status cannot be "
+        "changed. Requires `company.manage`. Audited."
+    ),
+    responses=error_responses(401, 403, 422),
+)
+def update_company(body: CompanyUpdate, db: TenantDb, ip: ClientInet,
+                   ctx: Annotated[TenantContext, Depends(require_permission("company.manage"))]) -> CompanyRead:
+    return company_service.update_profile(db, ctx, body, ip)
